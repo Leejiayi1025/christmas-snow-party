@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#081428" />
+    <meta name="description" content="圣诞雪夜派对 · 8 款双人联机小游戏。任何人都能打开体验，ailee 和 iailee 用专属暗号登录。" />
+    <title>圣诞雪夜派对 · 分享海报</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <style>
+      :root {
+        --ice-50: #f6faff;
+        --ice-100: #e8f2ff;
+        --ice-200: #c6dcf8;
+        --ice-300: #9cbde6;
+        --gold-300: #ffe4a3;
+        --gold-400: #ffd36b;
+        --gold-500: #f6b23c;
+        --safe-bottom: env(safe-area-inset-bottom, 0px);
+        --safe-top: env(safe-area-inset-top, 0px);
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html,
+      body {
+        min-height: 100%;
+      }
+      body {
+        font-family: 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+        color: var(--ice-50);
+        background:
+          radial-gradient(1.6px 1.6px at 12% 9%, rgba(255, 255, 255, 0.85), transparent 60%),
+          radial-gradient(1.2px 1.2px at 78% 14%, rgba(255, 255, 255, 0.7), transparent 60%),
+          radial-gradient(1.8px 1.8px at 88% 36%, rgba(255, 255, 255, 0.65), transparent 60%),
+          radial-gradient(1.2px 1.2px at 18% 44%, rgba(255, 255, 255, 0.6), transparent 60%),
+          radial-gradient(1.4px 1.4px at 64% 70%, rgba(255, 255, 255, 0.55), transparent 60%),
+          radial-gradient(1.2px 1.2px at 26% 86%, rgba(255, 255, 255, 0.55), transparent 60%),
+          radial-gradient(circle at 85% -4%, rgba(255, 226, 150, 0.22), transparent 34%),
+          radial-gradient(circle at 6% 26%, rgba(90, 150, 255, 0.26), transparent 36%),
+          linear-gradient(180deg, #0a1d40 0%, #0b2248 42%, #07142c 100%);
+        background-color: #07142c;
+        background-repeat: no-repeat;
+        line-height: 1.5;
+        overflow-x: hidden;
+      }
+      .page {
+        width: min(100%, 560px);
+        margin: 0 auto;
+        padding: calc(var(--safe-top) + 14px) 16px calc(var(--safe-bottom) + 150px);
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .brand__snow {
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        flex-shrink: 0;
+        border-radius: 12px;
+        font-size: 19px;
+        color: #16345f;
+        background: linear-gradient(180deg, #ffffff, #cfe6ff);
+        box-shadow: inset 0 -2px 0 rgba(90, 130, 190, 0.4), 0 6px 14px rgba(0, 0, 0, 0.35);
+      }
+      .brand strong {
+        display: block;
+        font-size: 17px;
+        letter-spacing: 0.04em;
+        color: var(--ice-50);
+        line-height: 1.2;
+      }
+      .brand small {
+        display: block;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        color: var(--ice-300);
+      }
+      .tag {
+        flex-shrink: 0;
+        padding: 5px 11px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: var(--gold-300);
+        background: rgba(20, 44, 84, 0.62);
+        border: 1px solid rgba(255, 211, 107, 0.36);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+      }
+      .poster-wrap {
+        margin-top: 14px;
+        padding: 8px;
+        border-radius: 28px;
+        background: linear-gradient(180deg, rgba(18, 40, 78, 0.78), rgba(9, 22, 46, 0.86));
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 22px 46px rgba(0, 6, 20, 0.55);
+        animation: rise 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.05) both;
+      }
+      .poster {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: 21px;
+        background: #081428;
+      }
+      .intro {
+        margin-top: 14px;
+        text-align: center;
+      }
+      .intro h1 {
+        font-size: clamp(22px, 6.4vw, 28px);
+        line-height: 1.3;
+        letter-spacing: 0.02em;
+        color: #fff;
+        text-shadow: 0 2px 0 #cfe3ff, 0 5px 0 rgba(9, 28, 62, 0.6), 0 12px 22px rgba(0, 0, 0, 0.45);
+      }
+      .intro h1 em {
+        font-style: normal;
+        color: var(--gold-300);
+      }
+      .intro p {
+        margin-top: 8px;
+        font-size: 12.5px;
+        line-height: 1.6;
+        color: var(--ice-200);
+      }
+      .link-card {
+        margin-top: 12px;
+        padding: 11px 12px;
+        border-radius: 18px;
+        background: rgba(10, 24, 50, 0.66);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .link-card code {
+        flex: 1;
+        min-width: 0;
+        font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+        font-size: 11px;
+        line-height: 1.45;
+        color: var(--ice-200);
+        word-break: break-all;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      .link-card button {
+        flex-shrink: 0;
+        height: 36px;
+        padding: 0 13px;
+        border: 0;
+        border-radius: 11px;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--gold-300);
+        background: rgba(255, 211, 107, 0.14);
+        border: 1px solid rgba(255, 211, 107, 0.36);
+        cursor: pointer;
+      }
+      .link-card button:active {
+        transform: scale(0.96);
+      }
+      .hint {
+        margin-top: 10px;
+        font-size: 11.5px;
+        line-height: 1.7;
+        color: var(--ice-300);
+        text-align: center;
+      }
+      .hint b {
+        color: var(--gold-300);
+        font-weight: 600;
+      }
+      .download {
+        display: block;
+        margin: 10px auto 0;
+        width: fit-content;
+        font-size: 12px;
+        color: var(--gold-300);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        text-decoration-color: rgba(255, 211, 107, 0.4);
+      }
+      footer {
+        margin-top: 20px;
+        text-align: center;
+        font-size: 11px;
+        color: var(--ice-300);
+      }
+      .dock {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 10;
+        padding: 10px 14px calc(var(--safe-bottom) + 12px);
+        background: linear-gradient(180deg, rgba(6, 16, 36, 0) 0%, rgba(6, 16, 36, 0.86) 36%, rgba(6, 16, 36, 0.97) 100%);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+      }
+      .dock__inner {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: min(100%, 528px);
+        margin: 0 auto;
+      }
+      .btn {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 52px;
+        padding: 0 18px;
+        border-radius: 18px;
+        font-size: 17px;
+        font-weight: 800;
+        letter-spacing: 0.03em;
+        text-decoration: none;
+        text-align: center;
+        transition: transform 0.08s ease, filter 0.15s ease;
+        overflow: hidden;
+      }
+      .btn:active {
+        transform: translateY(3px) scale(0.99);
+      }
+      .btn--gold {
+        color: #3a2204;
+        background: linear-gradient(180deg, #ffe59a 0%, #ffd062 45%, #f5ac36 100%);
+        box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.65), inset 0 -3px 0 rgba(160, 88, 8, 0.35), 0 5px 0 #b06f14, 0 12px 22px rgba(0, 0, 0, 0.38);
+      }
+      .btn--ghost {
+        min-height: 46px;
+        font-size: 13.5px;
+        color: var(--ice-100);
+        background: rgba(14, 34, 68, 0.82);
+        border: 1.5px solid rgba(255, 255, 255, 0.2);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 14px rgba(0, 0, 0, 0.28);
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(14px) scale(0.98);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+        }
+      }
+      @media (min-width: 900px) {
+        .page {
+          width: min(100%, 760px);
+          display: grid;
+          grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr);
+          gap: 28px;
+          align-items: center;
+          padding-top: 34px;
+          padding-bottom: 34px;
+          min-height: 100vh;
+        }
+        .top {
+          grid-column: 1 / -1;
+        }
+        .poster-wrap {
+          grid-column: 1;
+          grid-row: 2 / span 3;
+          margin-top: 0;
+          align-self: start;
+        }
+        .intro {
+          grid-column: 2;
+          grid-row: 2;
+          margin-top: 0;
+          text-align: left;
+        }
+        .link-card {
+          grid-column: 2;
+          grid-row: 3;
+          margin-top: 0;
+        }
+        .hint {
+          grid-column: 2;
+          grid-row: 4;
+          text-align: left;
+          margin-top: 0;
+        }
+        .download {
+          grid-column: 2;
+          grid-row: 5;
+          margin: 0;
+        }
+        footer {
+          grid-column: 1 / -1;
+          margin-top: 4px;
+        }
+        .dock {
+          position: static;
+          padding: 0;
+          background: none;
+          backdrop-filter: none;
+          -webkit-backdrop-filter: none;
+        }
+        .dock__inner {
+          flex-direction: row;
+          justify-content: center;
+          gap: 12px;
+          width: 100%;
+        }
+        .btn--gold {
+          flex: 1.15;
+        }
+        .btn--ghost {
+          flex: 1;
+          min-height: 52px;
+          font-size: 15px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .poster-wrap {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="top">
+        <div class="brand">
+          <span class="brand__snow" aria-hidden="true">❄</span>
+          <div>
+            <strong>圣诞雪夜派对</strong>
+            <small>SNOWY CHRISTMAS PARTY</small>
+          </div>
+        </div>
+        <span class="tag">任何人都能体验</span>
+      </header>
+
+      <section class="poster-wrap" aria-label="圣诞雪夜派对海报">
+        <img class="poster" src="share-poster.png" alt="圣诞雪夜派对海报：8 款双人联机小游戏，扫码或打开链接，任何人都能体验" />
+      </section>
+
+      <section class="intro">
+        <h1>两个人的圣诞夜，<em>8 款</em>小游戏换着玩</h1>
+        <p>不用登录也能先体验：点下面金色按钮，以游客身份直接进屋。登录暗号只属于 ailee 和 iailee。</p>
+      </section>
+
+      <div class="link-card">
+        <code id="linkText">…</code>
+        <button type="button" id="copyBtn">复制链接</button>
+      </div>
+
+      <p class="hint">
+        手机扫不出来也没关系：直接复制上面的链接到浏览器打开；扫海报上的码会先到登录页，点最下面的「<b>先以游客身份体验一下</b>」也能直接进。体验完想用专属的猫咪头像，再用 <b>ailee</b> 或 <b>iailee</b> 的暗号登录。
+      </p>
+
+      <a class="download" href="share-poster.png" download="圣诞雪夜派对海报.png">保存海报图片</a>
+
+      <footer>ailee &amp; iailee 的专属圣诞夜 · 8 款双人联机小游戏</footer>
+    </div>
+
+    <div class="dock">
+      <div class="dock__inner">
+        <a class="btn btn--gold" href="./?trial=1" id="tryBtn">🎁 立即体验 · 游客直接进</a>
+        <a class="btn btn--ghost" href="./">我是 ailee / iailee · 用暗号登录</a>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        var trialUrl = new URL('./?trial=1', location.href).href;
+        var linkText = document.getElementById('linkText');
+        var copyBtn = document.getElementById('copyBtn');
+        linkText.textContent = trialUrl;
+        document.getElementById('tryBtn').href = trialUrl;
+        function toast(text) {
+          var old = document.querySelector('.copied');
+          if (old) old.remove();
+          var el = document.createElement('div');
+          el.className = 'copied';
+          el.textContent = text;
+          el.style.cssText =
+            'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:50;padding:8px 14px;border-radius:999px;font-size:12px;font-weight:700;color:#ffe4a3;background:rgba(10,24,50,.95);border:1px solid rgba(255,211,107,.45);box-shadow:0 10px 24px rgba(0,0,0,.4);white-space:nowrap;';
+          document.body.appendChild(el);
+          setTimeout(function () {
+            el.remove();
+          }, 2200);
+        }
+        copyBtn.addEventListener('click', function () {
+          var done = function (ok) {
+            toast(ok ? '体验链接已复制，去粘贴给朋友吧' : '复制失败，长按上面的链接手动复制');
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard
+              .writeText(trialUrl)
+              .then(function () {
+                done(true);
+              })
+              .catch(function () {
+                fallback();
+              });
+          } else {
+            fallback();
+          }
+          function fallback() {
+            try {
+              var ta = document.createElement('textarea');
+              ta.value = trialUrl;
+              ta.setAttribute('readonly', '');
+              ta.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0;';
+              document.body.appendChild(ta);
+              ta.select();
+              var ok = document.execCommand('copy');
+              ta.remove();
+              done(ok);
+            } catch (e) {
+              done(false);
+            }
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

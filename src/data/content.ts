@@ -1,4 +1,6 @@
-export type GameId = 'snowball' | 'sled' | 'quiz';
+export type GameId = 'snowball' | 'sled' | 'whack' | 'draw' | 'quiz' | 'knowme' | 'connect' | 'memory';
+
+export type GameIconKey = 'snowball' | 'sled' | 'whack' | 'draw' | 'quiz' | 'knowme' | 'connect' | 'memory';
 
 export interface GameMeta {
   id: GameId;
@@ -9,7 +11,8 @@ export interface GameMeta {
   mode: string;
   gradient: string;
   glow: string;
-  icon: 'snowball' | 'sled' | 'quiz';
+  icon: GameIconKey;
+  chip: string;
 }
 
 export const GAMES: GameMeta[] = [
@@ -18,33 +21,96 @@ export const GAMES: GameMeta[] = [
     name: '雪球大作战',
     en: 'SNOWBALL SHOWDOWN',
     tag: '实时对战',
-    desc: '摇杆走位、瞄准丢雪球，把 TA 的 5 颗爱心全部打掉！还会掉落爱心和巨型雪球。',
+    desc: '摇杆走位、瞄准丢雪球，打掉 TA 的 5 颗爱心！还会掉落爱心和巨型雪球。',
     mode: '1 v 1 · 约 1 分钟',
     gradient: 'linear-gradient(135deg, #2b6fd6 0%, #6fc3ff 55%, #c9ecff 100%)',
     glow: 'rgba(111, 195, 255, 0.55)',
     icon: 'snowball',
+    chip: '❄',
   },
   {
     id: 'sled',
     name: '雪橇冲刺',
     en: 'SLED RUSH',
     tag: '实时竞速',
-    desc: '三条雪道一路冲下山：左右换道躲开松树和雪人，顺路收礼物，先冲过终点线的人赢。',
+    desc: '三条雪道冲下山，左右换道躲开障碍、顺路收礼物，先冲线的人赢。',
     mode: '1 v 1 · 约 45 秒',
     gradient: 'linear-gradient(135deg, #c2333c 0%, #ff6b5e 55%, #ffc46b 100%)',
     glow: 'rgba(255, 107, 94, 0.55)',
     icon: 'sled',
+    chip: '🛷',
+  },
+  {
+    id: 'whack',
+    name: '雪地打地鼠',
+    en: 'SNOW WHACK',
+    tag: '手速对决',
+    desc: '雪洞里冒出小驯鹿，看准就敲！敲完全部 12 只，比 TA 更快就赢。',
+    mode: '1 v 1 · 约 20 秒',
+    gradient: 'linear-gradient(135deg, #b45309 0%, #ffb347 55%, #ffe08a 100%)',
+    glow: 'rgba(255, 179, 71, 0.55)',
+    icon: 'whack',
+    chip: '🔨',
+  },
+  {
+    id: 'draw',
+    name: '你画我猜',
+    en: 'DRAW & GUESS',
+    tag: '你画我猜',
+    desc: '轮流当小画家，从 3 个词里挑一个画出来，让 TA 打字猜，共 4 轮。',
+    mode: '轮流作画 · 约 4 分钟',
+    gradient: 'linear-gradient(135deg, #7c3aed 0%, #d946ef 55%, #ffd36b 100%)',
+    glow: 'rgba(217, 70, 239, 0.55)',
+    icon: 'draw',
+    chip: '🎨',
   },
   {
     id: 'quiz',
     name: '心有灵犀',
     en: 'HOW WELL DO WE KNOW EACH OTHER',
     tag: '默契考验',
-    desc: '10 道关于喜好和圣诞的小问题，同时作答、同时揭晓——答案一样就加 1 分默契值。',
+    desc: '10 道关于喜好和圣诞的小问题，同时作答，答案一样就加 1 分默契值。',
     mode: '同时作答 · 约 2 分钟',
     gradient: 'linear-gradient(135deg, #13976b 0%, #27d18b 55%, #ffe08a 100%)',
     glow: 'rgba(39, 209, 139, 0.55)',
     icon: 'quiz',
+    chip: '💞',
+  },
+  {
+    id: 'knowme',
+    name: '你问我答',
+    en: 'HOW WELL DO YOU KNOW ME',
+    tag: '默契问答',
+    desc: '轮流回答关于自己的问题，另一个人来猜 TA 会选哪个，看谁更懂谁。',
+    mode: '轮流问答 · 约 2 分钟',
+    gradient: 'linear-gradient(135deg, #4338ca 0%, #818cf8 55%, #c7d2fe 100%)',
+    glow: 'rgba(129, 140, 248, 0.55)',
+    icon: 'knowme',
+    chip: '💬',
+  },
+  {
+    id: 'connect',
+    name: '雪夜四子棋',
+    en: 'SNOW CONNECT',
+    tag: '四子连珠',
+    desc: '红绿礼盒轮流落进 7 列雪柜，横、竖、斜先连成 4 个同色礼盒的人赢。',
+    mode: '1 v 1 · 约 3 分钟',
+    gradient: 'linear-gradient(135deg, #b92b3b 0%, #ff6b5e 45%, #2bb383 100%)',
+    glow: 'rgba(255, 107, 94, 0.55)',
+    icon: 'connect',
+    chip: '🎁',
+  },
+  {
+    id: 'memory',
+    name: '圣诞翻翻乐',
+    en: 'SNOW MEMORY',
+    tag: '记忆配对',
+    desc: '16 张圣诞卡牌扣在雪桌上，轮流翻开两张找一样的，配得多的人赢。',
+    mode: '1 v 1 · 约 3 分钟',
+    gradient: 'linear-gradient(135deg, #0e7490 0%, #38bdf8 55%, #b6f3ff 100%)',
+    glow: 'rgba(56, 189, 248, 0.55)',
+    icon: 'memory',
+    chip: '🃏',
   },
 ];
 
@@ -76,6 +142,10 @@ export const QUIZ_QUESTIONS: QuizQuestion[] = [
   { q: '你觉得圣诞树顶上应该放？', options: ['星星', '雪花', '小天使', '我们俩的合照'] },
   { q: '最想收到的礼物类型？', options: ['亲手做的东西', '一直想要的', '一起去做一件事', '惊喜安排'] },
   { q: '跨年夜最想和谁一起倒数？', options: ['当然是你', '朋友一起热闹', '家人在身边', '谁都不见就我们俩'] },
+  { q: '逛超市的时候，你更像？', options: ['列好清单直奔目标', '看到什么拿什么', '专门去试吃', '推着车跟着走'] },
+  { q: '周末睡到自然醒之后，你最想？', options: ['继续赖床', '点个好吃的外卖', '出门晒太阳', '把房间收拾干净'] },
+  { q: '收到一个丑萌丑萌的玩偶，你会？', options: ['超喜欢，摆床头', '拍照笑半天', '转手送给别人', '嘴上嫌弃其实留着'] },
+  { q: '吵架之后，谁先忍不住找对方？', options: ['肯定是我', '大概率是 TA', '看情况', '谁都不肯先开口'] },
 ];
 
 export interface QuizVerdict {

@@ -38,7 +38,7 @@ const ICE_SERVERS: RTCIceServer[] = [
   { urls: ['stun:stun.miwifi.com:3478', 'stun:stun.qq.com:3478', 'stun:stun.cloudflare.com:3478'] },
 ];
 const HEARTBEAT_MS = 1200;
-const PEER_TIMEOUT_MS = 5400;
+const PEER_TIMEOUT_MS = 7000;
 const JOIN_TIMEOUT_MS = 9000;
 
 function randomCode(): string {

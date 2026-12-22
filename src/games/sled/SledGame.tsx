@@ -9,6 +9,7 @@ import { Mascot, type MascotAnim } from '../../three/Mascot';
 import { Glow, NightSky, Snowfall } from '../../three/props';
 import { glowTexture } from '../../three/textures';
 import { quality } from '../../three/quality';
+import { Avatar } from '../../ui/Avatar';
 import { BackIcon, RefreshIcon } from '../../ui/icons';
 import type { GameProps } from '../types';
 import { LANE_X, SledEngine, TOTAL_DIST, VISIBLE_AHEAD, type SledHudState, type SledRow } from './engine';
@@ -654,10 +655,10 @@ export function SledGame({ client, session, me, opp, oppOnline, isHost, rematchP
                 🏁
               </span>
               <span className="sled__marker sled__marker--opp" style={{ left: `${hud.oppProgress * 100}%` }} title="TA 的进度">
-                {opp?.avatar ?? '🎁'}
+                <Avatar value={opp?.avatar} alt={opp ? `${opp.name} 的猫咪头像` : '对手头像'} fill />
               </span>
               <span className="sled__marker sled__marker--me" style={{ left: `${hud.meProgress * 100}%` }} title="我的进度">
-                {me.avatar}
+                <Avatar value={me.avatar} alt={`${me.name} 的猫咪头像`} fill />
               </span>
             </div>
             <div className="sled__meters">

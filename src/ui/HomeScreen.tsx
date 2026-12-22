@@ -1,5 +1,7 @@
 import { GAMES } from '../data/content';
 import type { Profile } from '../lib/storage';
+import { Avatar } from './Avatar';
+import { GameIcon } from './GameIcon';
 import { PlayIcon, SoundOffIcon, SoundOnIcon, SparkIcon, UsersIcon } from './icons';
 
 interface HomeScreenProps {
@@ -9,11 +11,12 @@ interface HomeScreenProps {
   onCreate: () => void;
   onJoinClick: () => void;
   onEditProfile: () => void;
+  onShowQr: () => void;
   onToggleSound: () => void;
   onHowTo: () => void;
 }
 
-export function HomeScreen({ profile, creating, error, onCreate, onJoinClick, onEditProfile, onToggleSound, onHowTo }: HomeScreenProps) {
+export function HomeScreen({ profile, creating, error, onCreate, onJoinClick, onEditProfile, onShowQr, onToggleSound, onHowTo }: HomeScreenProps) {
   return (
     <div className="home">
       <header className="home__top">
@@ -30,8 +33,10 @@ export function HomeScreen({ profile, creating, error, onCreate, onJoinClick, on
           <button type="button" className="icon-btn" onClick={onToggleSound} aria-label={profile.soundOn ? '关闭声音' : '打开声音'}>
             {profile.soundOn ? <SoundOnIcon size={19} /> : <SoundOffIcon size={19} />}
           </button>
-          <button type="button" className="profile-chip" onClick={onEditProfile} aria-label="修改昵称和头像">
-            <span className="profile-chip__avatar">{profile.avatar}</span>
+          <button type="button" className="profile-chip" onClick={onEditProfile} aria-label="我的账号">
+            <span className="profile-chip__avatar">
+              <Avatar value={profile.avatar} alt={`${profile.name} 的猫咪头像`} fill />
+            </span>
             <span className="profile-chip__name">{profile.name}</span>
           </button>
         </div>
@@ -46,20 +51,17 @@ export function HomeScreen({ profile, creating, error, onCreate, onJoinClick, on
           <span className="hero__word hero__word--gold">雪夜</span>
           <span className="hero__word">派对</span>
         </h1>
-        <p className="hero__sub">两个人的圣诞夜，来一场雪地里的对决与默契</p>
+        <p className="hero__sub">两个人的圣诞夜 · {GAMES.length} 款小游戏换着玩</p>
       </section>
 
       <section className="home__panel glass">
-        <div className="home__games" aria-label="包含三个双人小游戏">
+        <div className="home__games" aria-label={`包含 ${GAMES.length} 个双人小游戏`}>
           {GAMES.map((game) => (
             <div className="home__game-chip" key={game.id}>
-              <span className={`game-badge game-badge--${game.icon}`} aria-hidden="true">
-                {game.icon === 'snowball' ? '❄' : game.icon === 'sled' ? '🛷' : '💞'}
+              <span className="game-badge" style={{ background: game.gradient }} aria-hidden="true">
+                <GameIcon icon={game.icon} size={21} />
               </span>
-              <span>
-                <strong>{game.name}</strong>
-                <small>{game.tag}</small>
-              </span>
+              <strong>{game.name}</strong>
             </div>
           ))}
         </div>
@@ -90,7 +92,11 @@ export function HomeScreen({ profile, creating, error, onCreate, onJoinClick, on
           </button>
           <i>·</i>
           <button type="button" onClick={onEditProfile}>
-            换个昵称
+            我的账号
+          </button>
+          <i>·</i>
+          <button type="button" onClick={onShowQr} data-action="home-qr">
+            分享二维码
           </button>
         </div>
       </section>

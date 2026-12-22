@@ -2,14 +2,17 @@
 import { audio } from './lib/audio';
 import { ConfettiLayer } from './lib/confetti';
 import { randomSeed } from './lib/prng';
-import { loadProfile, saveProfile, type Profile } from './lib/storage';
+import { clearGuestProfile, createGuestProfile, loadGuestProfile, loadProfile, saveProfile, type Profile } from './lib/storage';
+import { accountProfile, loadSession, logoutAccount } from './lib/auth';
+import { ACCOUNTS, type AccountId } from './data/accounts';
 import { RoomClient, normalizeCode, type ConnState, type TransportKind } from './net/room';
-import { AVATARS, FUN_NAMES, type GameId } from './data/content';
+import type { GameId } from './data/content';
 import { LobbyScene } from './three/LobbyScene';
+import { AuthScreen } from './ui/AuthScreen';
 import { HomeScreen } from './ui/HomeScreen';
 import { RoomScreen } from './ui/RoomScreen';
 import { JoinSheet, type JoinStatus } from './ui/JoinSheet';
-import { ProfileSheet } from './ui/ProfileSheet';
+import { AccountSheet } from './ui/AccountSheet';
 import { HowToSheet, QrSheet } from './ui/InfoSheets';
 import { Toast } from './ui/Sheet';
 import { GameScreen } from './ui/GameScreen';
@@ -23,20 +26,18 @@ interface RoomState {
   game: GameId | null;
 }
 
-function initProfile(): Profile {
-  const p = loadProfile();
-  if (!p.name) {
-    const name = FUN_NAMES[Math.floor(Math.random() * FUN_NAMES.length)];
-    const avatar = AVATARS[Math.floor(Math.random() * AVATARS.length)];
-    const next = { ...p, name, avatar };
-    saveProfile(next);
-    return next;
-  }
-  return p;
-}
-
 export default function App() {
-  const [profile, setProfile] = useState<Profile>(initProfile);
+  const [account, setAccount] = useState<AccountId | null>(() => loadSession());
+  const [guest, setGuest] = useState<boolean>(() => !loadSession() && Boolean(loadGuestProfile()));
+  const [profile, setProfile] = useState<Profile>(() => {
+    const saved = loadProfile();
+    const current = loadSession();
+    if (current) return accountProfile(current, saved.soundOn);
+    const guestProfile = loadGuestProfile();
+    if (guestProfile) return { ...guestProfile, soundOn: saved.soundOn };
+    return { id: '', name: '', avatar: '', soundOn: saved.soundOn };
+  });
+  const signedIn = Boolean(account || guest);
   const [screen, setScreen] = useState<Screen>('home');
   const [room, setRoom] = useState<RoomState | null>(null);
   const [peer, setPeer] = useState<{ player: { id: string; name: string; avatar: string } | null; online: boolean }>({ player: null, online: false });
@@ -62,6 +63,7 @@ export default function App() {
   const sessionRef = useRef<GameSession | null>(session);
   const peerRef = useRef(peer);
   const hostGoneTimer = useRef(0);
+  const peerOffToastTimer = useRef(0);
   const hadPeerRef = useRef(false);
   const roundRef = useRef(0);
   const toastTimer = useRef(0);
@@ -73,6 +75,7 @@ export default function App() {
   soundRef.current = profile.soundOn;
   const joiningRef = useRef(false);
   joiningRef.current = joining;
+  const trialRef = useRef(false);
 
   const showToast = useCallback((text: string) => {
     toastSeq.current += 1;
@@ -88,6 +91,7 @@ export default function App() {
     clientRef.current?.leave();
     clientRef.current = null;
     window.clearTimeout(hostGoneTimer.current);
+    window.clearTimeout(peerOffToastTimer.current);
     hadPeerRef.current = false;
     roundRef.current = 0;
     setRoom(null);
@@ -103,6 +107,27 @@ export default function App() {
     setScreen('home');
   }, []);
 
+  const enterGuest = useCallback(() => {
+    const gp = createGuestProfile(soundRef.current);
+    setGuest(true);
+    setProfile(gp);
+    setHomeError('');
+    setScreen('home');
+    showToast('游客体验中，随便玩～');
+  }, [showToast]);
+
+  // 从海报页 / 游客链接（?trial=1）进来时，自动以游客身份进入，不需要账号
+  useEffect(() => {
+    if (trialRef.current || signedIn) return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('trial')) return;
+    trialRef.current = true;
+    const roomParam = normalizeCode(params.get('room') ?? '');
+    const nextUrl = `${window.location.pathname}${roomParam.length === 4 ? `?room=${roomParam}` : ''}`;
+    window.history.replaceState(null, '', nextUrl);
+    enterGuest();
+  }, [signedIn, enterGuest]);
+
   const startRoundRef = useRef<(game: GameId) => void>(() => {});
 
   const attachClient = useCallback(
@@ -117,6 +142,7 @@ export default function App() {
         const r = roomRef.current;
         if (info.player && info.online) {
           window.clearTimeout(hostGoneTimer.current);
+          window.clearTimeout(peerOffToastTimer.current);
           if (!r) {
             // guest just found the host
             hadPeerRef.current = true;
@@ -138,6 +164,7 @@ export default function App() {
             showToast(info.joined ? `${info.player.name} 加入房间啦！` : `${info.player.name} 回来啦！`);
           }
         } else if (!info.player) {
+          window.clearTimeout(peerOffToastTimer.current);
           if (r && hadPeerRef.current) {
             hadPeerRef.current = false;
             if (!r.isHost) {
@@ -153,7 +180,15 @@ export default function App() {
             }
           }
         } else if (info.player && !info.online && r) {
-          showToast(`${info.player.name} 掉线了，等待重连…`);
+          // small debounce so a single slow heartbeat or a laggy headless frame never flashes "掉线"
+          window.clearTimeout(peerOffToastTimer.current);
+          const offlineName = info.player.name;
+          peerOffToastTimer.current = window.setTimeout(() => {
+            const cur = peerRef.current;
+            if (cur.player && !cur.online) {
+              showToast(`${offlineName} 掉线了，等待重连…`);
+            }
+          }, 1400);
           if (!r.isHost) {
             window.clearTimeout(hostGoneTimer.current);
             hostGoneTimer.current = window.setTimeout(() => {
@@ -162,7 +197,7 @@ export default function App() {
                 showToast('和房主断开连接了，重新加入房间试试');
                 resetToHome();
               }
-            }, 4800);
+            }, 8200);
           }
         }
       });
@@ -280,10 +315,10 @@ export default function App() {
     [attachClient, profile.avatar, profile.id, profile.name],
   );
 
-  // open join sheet from an invite link (?room=CODE) and try automatically
+  // open join sheet from an invite link (?room=CODE) and try automatically once signed in
   const autoRef = useRef(false);
   useEffect(() => {
-    if (autoRef.current) return;
+    if (autoRef.current || !signedIn) return;
     autoRef.current = true;
     const param = normalizeCode(new URLSearchParams(window.location.search).get('room') ?? '');
     if (param.length === 4) {
@@ -292,7 +327,7 @@ export default function App() {
       const timer = window.setTimeout(() => void joinWithCode(param), 450);
       return () => window.clearTimeout(timer);
     }
-  }, [joinWithCode]);
+  }, [signedIn, joinWithCode]);
 
   const startRound = (game: GameId) => {
     const c = clientRef.current;
@@ -354,12 +389,28 @@ export default function App() {
     resetToHome();
   };
 
-  const onSaveProfile = (patch: { name: string; avatar: string }) => {
-    const next = { ...profile, ...patch };
+  const onAuthed = (id: AccountId) => {
+    const next = accountProfile(id, profile.soundOn);
+    clearGuestProfile();
+    setGuest(false);
+    setAccount(id);
     setProfile(next);
     saveProfile(next);
-    clientRef.current?.updateMe({ id: next.id, name: next.name, avatar: next.avatar });
-    audio.sfx('select');
+    setHomeError('');
+    setScreen('home');
+    showToast(ACCOUNTS[id].welcome);
+  };
+
+  const onLogout = () => {
+    audio.sfx('back');
+    logoutAccount();
+    clearGuestProfile();
+    resetToHome();
+    autoRef.current = false;
+    setProfileOpen(false);
+    setGuest(false);
+    setProfile((prev) => ({ id: '', name: '', avatar: '', soundOn: prev.soundOn }));
+    setAccount(null);
   };
 
   const onToggleSound = () => {
@@ -374,100 +425,132 @@ export default function App() {
     }
   };
 
-  const shareUrl = room ? `${window.location.origin}${window.location.pathname}?room=${room.code}` : '';
+  const baseHref = `${window.location.origin}${window.location.pathname}`;
+  const roomShareUrl = room ? `${baseHref}?room=${room.code}` : '';
+  const shareUrl = roomShareUrl || `${baseHref}${guest ? '?trial=1' : ''}`;
+  const posterUrl = new URL('poster.html', baseHref).toString();
 
   return (
     <div className="app">
       {screen !== 'game' && (
-        <LobbyScene mode={screen === 'room' ? 'room' : 'home'} guestPresent={Boolean(peer.player && peer.online)} cheerAt={cheerAt} />
-      )}
-
-      {screen === 'home' && (
-        <HomeScreen
-          profile={profile}
-          creating={creating}
-          error={homeError}
-          onCreate={() => void onCreate()}
-          onJoinClick={() => {
-            audio.sfx('tap');
-            setJoinStatus('idle');
-            setJoinError('');
-            setJoinOpen(true);
-          }}
-          onEditProfile={() => {
-            audio.sfx('tap');
-            setProfileOpen(true);
-          }}
-          onToggleSound={onToggleSound}
-          onHowTo={() => {
-            audio.sfx('tap');
-            setHowToOpen(true);
-          }}
+        <LobbyScene
+          mode={signedIn && screen === 'room' ? 'room' : 'home'}
+          guestPresent={Boolean(signedIn && peer.player && peer.online)}
+          cheerAt={cheerAt}
         />
       )}
 
-      {screen === 'room' && room && (
-        <RoomScreen
-          room={room}
-          me={profile}
-          peer={peer}
-          conn={conn}
-          onSelectGame={onSelectGame}
-          onStart={onStart}
-          onLeave={onLeaveRoom}
-          onEditProfile={() => {
-            audio.sfx('tap');
-            setProfileOpen(true);
-          }}
-          onToggleSound={onToggleSound}
-          onShowQr={() => {
-            audio.sfx('tap');
-            setQrOpen(true);
-          }}
-          onToast={showToast}
-        />
+      {!signedIn ? (
+        <AuthScreen soundOn={profile.soundOn} onToggleSound={onToggleSound} onAuthed={onAuthed} onGuest={enterGuest} />
+      ) : (
+        <>
+          {screen === 'home' && (
+            <HomeScreen
+              profile={profile}
+              creating={creating}
+              error={homeError}
+              onCreate={() => void onCreate()}
+              onJoinClick={() => {
+                audio.sfx('tap');
+                setJoinStatus('idle');
+                setJoinError('');
+                setJoinOpen(true);
+              }}
+              onEditProfile={() => {
+                audio.sfx('tap');
+                setProfileOpen(true);
+              }}
+              onShowQr={() => {
+                audio.sfx('tap');
+                setQrOpen(true);
+              }}
+              onToggleSound={onToggleSound}
+              onHowTo={() => {
+                audio.sfx('tap');
+                setHowToOpen(true);
+              }}
+            />
+          )}
+
+          {screen === 'room' && room && (
+            <RoomScreen
+              room={room}
+              me={profile}
+              peer={peer}
+              conn={conn}
+              onSelectGame={onSelectGame}
+              onStart={onStart}
+              onLeave={onLeaveRoom}
+              onEditProfile={() => {
+                audio.sfx('tap');
+                setProfileOpen(true);
+              }}
+              onToggleSound={onToggleSound}
+              onShowQr={() => {
+                audio.sfx('tap');
+                setQrOpen(true);
+              }}
+              onToast={showToast}
+            />
+          )}
+
+          {screen === 'game' && session && clientRef.current && (
+            <GameScreen
+              key={session.round}
+              client={clientRef.current}
+              session={session}
+              me={profile}
+              opp={peer.player}
+              oppOnline={peer.online}
+              isHost={room?.isHost ?? false}
+              rematchPending={rematchPending}
+              onExit={onExitGame}
+              onRematch={onRematch}
+            />
+          )}
+
+          <JoinSheet
+            open={joinOpen}
+            code={joinCode}
+            status={joinStatus}
+            error={joinError}
+            onCodeChange={(value) => {
+              setJoinCode(normalizeCode(value));
+              if (joinStatus !== 'joining') {
+                setJoinStatus('idle');
+                setJoinError('');
+              }
+            }}
+            onSubmit={() => void joinWithCode(joinCode)}
+            onClose={() => {
+              if (joining) return;
+              setJoinOpen(false);
+              setJoinStatus('idle');
+              setJoinError('');
+              if (!room) window.history.replaceState(null, '', window.location.pathname);
+            }}
+          />
+
+          <AccountSheet open={profileOpen} profile={profile} guest={guest} onLogout={onLogout} onClose={() => setProfileOpen(false)} />
+          <QrSheet
+            open={qrOpen}
+            onClose={() => setQrOpen(false)}
+            url={shareUrl}
+            code={room?.code ?? ''}
+            posterUrl={posterUrl}
+            onCopied={(ok) =>
+              showToast(
+                ok
+                  ? room
+                    ? '房间链接已复制，发给 TA 吧'
+                    : '体验链接已复制，发给朋友吧'
+                  : '复制失败了，手动长按选中复制吧',
+              )
+            }
+          />
+          <HowToSheet open={howToOpen} onClose={() => setHowToOpen(false)} />
+        </>
       )}
-
-      {screen === 'game' && session && clientRef.current && (
-        <GameScreen
-          key={session.round}
-          client={clientRef.current}
-          session={session}
-          me={profile}
-          opp={peer.player}
-          oppOnline={peer.online}
-          isHost={room?.isHost ?? false}
-          rematchPending={rematchPending}
-          onExit={onExitGame}
-          onRematch={onRematch}
-        />
-      )}
-
-      <JoinSheet
-        open={joinOpen}
-        code={joinCode}
-        status={joinStatus}
-        error={joinError}
-        onCodeChange={(value) => {
-          setJoinCode(normalizeCode(value));
-          if (joinStatus !== 'joining') {
-            setJoinStatus('idle');
-            setJoinError('');
-          }
-        }}
-        onSubmit={() => void joinWithCode(joinCode)}
-        onClose={() => {
-          if (joining) return;
-          setJoinOpen(false);
-          setJoinStatus('idle');
-          setJoinError('');
-          if (!room) window.history.replaceState(null, '', window.location.pathname);
-        }}
-      />
-
-      <ProfileSheet open={profileOpen} profile={profile} onSave={onSaveProfile} onClose={() => setProfileOpen(false)} />
-      <QrSheet open={qrOpen} onClose={() => setQrOpen(false)} url={shareUrl} code={room?.code ?? ''} onCopied={(ok) => showToast(ok ? '房间链接已复制，发给 TA 吧' : '复制失败了，手动长按选中复制吧')} />
-      <HowToSheet open={howToOpen} onClose={() => setHowToOpen(false)} />
 
       {toast && <Toast text={toast.text} id={toast.id} />}
       <ConfettiLayer />

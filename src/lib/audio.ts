@@ -51,6 +51,11 @@ export interface SfxMap {
   slide: [];
   tick: [];
   join: [];
+  pop: [];
+  drop: [];
+  flip: [];
+  ding: [];
+  err: [];
 }
 
 export type SfxName = keyof SfxMap;
@@ -413,6 +418,27 @@ class AudioEngine {
         break;
       case 'slide':
         this.noise(t, 0.16, 0.16, { type: 'bandpass', from: 1200, to: 2600, q: 0.9 });
+        break;
+      case 'pop':
+        this.tone(520, t, 0.09, 'sine', 0.24, 940);
+        this.noise(t, 0.06, 0.18, { type: 'highpass', from: 2400 });
+        this.bell(midi(88), t + 0.02, 0.16, 0.12, this.sfxBus);
+        break;
+      case 'drop':
+        this.tone(360, t, 0.14, 'sine', 0.22, 160);
+        this.noise(t + 0.02, 0.08, 0.16, { type: 'lowpass', from: 1400, to: 500 });
+        break;
+      case 'flip':
+        this.noise(t, 0.08, 0.18, { type: 'bandpass', from: 1800, to: 3600, q: 1.2 });
+        this.tone(620, t, 0.06, 'triangle', 0.08, 820);
+        break;
+      case 'ding':
+        this.bell(midi(86), t, 0.24, 0.22, this.sfxBus);
+        this.bell(midi(91), t + 0.08, 0.24, 0.34, this.sfxBus);
+        break;
+      case 'err':
+        this.tone(280, t, 0.12, 'triangle', 0.16, 210);
+        this.tone(240, t + 0.1, 0.16, 'triangle', 0.14, 180);
         break;
       default:
         break;

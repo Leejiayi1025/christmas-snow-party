@@ -8,6 +8,7 @@ import { Mascot, NameTag, type MascotAnim, type MascotVariant } from '../../thre
 import { GiftBox, Glow, LampPost, NightSky, PineTree, Snowfall } from '../../three/props';
 import { glowTexture } from '../../three/textures';
 import { quality } from '../../three/quality';
+import { Avatar } from '../../ui/Avatar';
 import { BackIcon, HeartIcon, RefreshIcon } from '../../ui/icons';
 import type { GameProps } from '../types';
 import { ARENA, MAX_HP, OBSTACLES, POWERUP_LIFE_MS, SnowballEngine, type Pickup } from './engine';
@@ -620,7 +621,9 @@ export function SnowballGame({ client, session, me, opp, oppOnline, isHost, rema
 
         <div className="sb__score glass">
           <div className="sb__side">
-            <span className="sb__avatar">{me.avatar}</span>
+            <span className="sb__avatar">
+              <Avatar value={me.avatar} alt={`${me.name} 的猫咪头像`} fill />
+            </span>
             <div className="sb__side-info">
               <strong>{me.name}</strong>
               <Hearts hp={hud.meHp} side="me" />
@@ -632,7 +635,9 @@ export function SnowballGame({ client, session, me, opp, oppOnline, isHost, rema
               <strong>{opp?.name ?? 'TA'}</strong>
               <Hearts hp={hud.oppHp} side="opp" />
             </div>
-            <span className="sb__avatar">{opp?.avatar ?? '🎁'}</span>
+            <span className="sb__avatar">
+              <Avatar value={opp?.avatar} alt={opp ? `${opp.name} 的猫咪头像` : '对手头像'} fill />
+            </span>
           </div>
         </div>
 

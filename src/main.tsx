@@ -8,6 +8,12 @@ import './styles/global.css';
 import './styles/home.css';
 import './styles/game.css';
 import './styles/quiz.css';
+import './styles/knowme.css';
+import './styles/draw.css';
+import './styles/whack.css';
+import './styles/connect.css';
+import './styles/memory.css';
+import './styles/auth.css';
 import { initQuality } from './three/quality';
 
 initQuality();

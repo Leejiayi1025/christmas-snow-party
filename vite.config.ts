@@ -12,7 +12,7 @@ export default defineConfig({
       manifest: {
         name: '圣诞雪夜派对 · 双人联机小游戏',
         short_name: '雪夜派对',
-        description: '两个人的圣诞联机小游戏：雪球大作战、雪橇冲刺、心有灵犀。',
+        description: '两个人的圣诞联机小游戏：雪球大作战、雪橇冲刺、雪地打地鼠、你画我猜、心有灵犀、你问我答、雪夜四子棋、圣诞翻翻乐 8 款双人小游戏。',
         theme_color: '#081428',
         background_color: '#081428',
         display: 'standalone',
@@ -25,7 +25,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webp}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         runtimeCaching: [
           {

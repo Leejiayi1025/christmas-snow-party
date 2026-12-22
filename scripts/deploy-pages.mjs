@@ -74,7 +74,7 @@ if (!repoExists) {
       REPO,
       '--public',
       '--description',
-      '圣诞雪夜派对：两个人的圣诞联机小游戏（雪球大作战 · 雪橇冲刺 · 心有灵犀）· Two-player online Christmas mini games.',
+      '圣诞雪夜派对：两个人的圣诞联机小游戏（8 款双人联机小游戏 · 登录 / 游客体验）· Two-player online Christmas mini games.',
     ]);
   } catch (error) {
     fail(`创建仓库失败：${error.stderr?.toString().trim() || error.message}`);

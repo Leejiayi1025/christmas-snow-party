@@ -183,3 +183,39 @@ export function SignalIcon({ size = 16, className }: IconProps) {
     </svg>
   );
 }
+
+export function LockIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <rect x="5" y="10.5" width="14" height="9.5" rx="2.6" />
+      <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5M12 14.4v2.2" />
+    </svg>
+  );
+}
+
+export function EyeIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M2.8 12s3.3-6 9.2-6 9.2 6 9.2 6-3.3 6-9.2 6-9.2-6-9.2-6z" />
+      <circle cx="12" cy="12" r="2.6" />
+    </svg>
+  );
+}
+
+export function EyeOffIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M4 4l16 16M9.8 6.3A9.6 9.6 0 0 1 12 6c5.9 0 9.2 6 9.2 6a15 15 0 0 1-2.7 3.4M6.4 7.6C4 9.3 2.8 12 2.8 12s3.3 6 9.2 6c1.4 0 2.6-.3 3.7-.8" />
+      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+    </svg>
+  );
+}
+
+export function LogoutIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M10 5H6.5A2.5 2.5 0 0 0 4 7.5v9A2.5 2.5 0 0 0 6.5 19H10" />
+      <path d="M9.5 12H20M16 8.5l3.5 3.5-3.5 3.5" />
+    </svg>
+  );
+}

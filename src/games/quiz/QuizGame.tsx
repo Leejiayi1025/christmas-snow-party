@@ -7,6 +7,7 @@ import { Mascot, NameTag, type MascotAnim, type MascotVariant } from '../../thre
 import { NightSky, PineTree, Snowfall } from '../../three/props';
 import { glowTexture } from '../../three/textures';
 import { quality } from '../../three/quality';
+import { Avatar } from '../../ui/Avatar';
 import { BackIcon, CheckIcon, RefreshIcon } from '../../ui/icons';
 import type { GameProps } from '../types';
 import { QUIZ_ANSWER_MS, QUIZ_REVEAL_MS, QuizEngine, type QuizHudState } from './engine';
@@ -322,12 +323,12 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
                   <span className="quiz__chips">
                     {revealing && mine && (
                       <span className="quiz__chip quiz__chip--me" title="你的选择">
-                        {me.avatar}
+                        <Avatar value={me.avatar} alt={me.name} fill />
                       </span>
                     )}
                     {revealing && theirs && (
                       <span className="quiz__chip quiz__chip--opp" title="TA 的选择">
-                        {opp?.avatar ?? '🎁'}
+                        <Avatar value={opp?.avatar} alt={opp?.name ?? 'TA'} fill />
                       </span>
                     )}
                     {isMatch && revealing && reveal?.my === i && reveal?.opp === i && (
