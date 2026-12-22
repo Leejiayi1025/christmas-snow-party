@@ -855,7 +855,7 @@
   }
 
   .sled__hint {
-    font-size: 12px;
+    display: none;
   }
 
   .game-wait {
