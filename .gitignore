@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-ssr
+dist-pages
+.qa
+*.local
+.DS_Store
+/personal.json

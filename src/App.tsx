@@ -1,0 +1,476 @@
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
+import { audio } from './lib/audio';
+import { ConfettiLayer } from './lib/confetti';
+import { randomSeed } from './lib/prng';
+import { loadProfile, saveProfile, type Profile } from './lib/storage';
+import { RoomClient, normalizeCode, type ConnState, type TransportKind } from './net/room';
+import { AVATARS, FUN_NAMES, type GameId } from './data/content';
+import { LobbyScene } from './three/LobbyScene';
+import { HomeScreen } from './ui/HomeScreen';
+import { RoomScreen } from './ui/RoomScreen';
+import { JoinSheet, type JoinStatus } from './ui/JoinSheet';
+import { ProfileSheet } from './ui/ProfileSheet';
+import { HowToSheet, QrSheet } from './ui/InfoSheets';
+import { Toast } from './ui/Sheet';
+import { GameScreen } from './ui/GameScreen';
+import type { GameSession } from './games/types';
+
+type Screen = 'home' | 'room' | 'game';
+
+interface RoomState {
+  code: string;
+  isHost: boolean;
+  game: GameId | null;
+}
+
+function initProfile(): Profile {
+  const p = loadProfile();
+  if (!p.name) {
+    const name = FUN_NAMES[Math.floor(Math.random() * FUN_NAMES.length)];
+    const avatar = AVATARS[Math.floor(Math.random() * AVATARS.length)];
+    const next = { ...p, name, avatar };
+    saveProfile(next);
+    return next;
+  }
+  return p;
+}
+
+export default function App() {
+  const [profile, setProfile] = useState<Profile>(initProfile);
+  const [screen, setScreen] = useState<Screen>('home');
+  const [room, setRoom] = useState<RoomState | null>(null);
+  const [peer, setPeer] = useState<{ player: { id: string; name: string; avatar: string } | null; online: boolean }>({ player: null, online: false });
+  const [conn, setConn] = useState<{ state: ConnState; transport: TransportKind }>({ state: 'idle', transport: 'relay' });
+  const [session, setSession] = useState<GameSession | null>(null);
+  const [rematchPending, setRematchPending] = useState(false);
+  const [cheerAt, setCheerAt] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const [homeError, setHomeError] = useState('');
+
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
+  const [joinStatus, setJoinStatus] = useState<JoinStatus>('idle');
+  const [joinError, setJoinError] = useState('');
+  const [joining, setJoining] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [howToOpen, setHowToOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+
+  const clientRef = useRef<RoomClient | null>(null);
+  const roomRef = useRef<RoomState | null>(room);
+  const sessionRef = useRef<GameSession | null>(session);
+  const peerRef = useRef(peer);
+  const hostGoneTimer = useRef(0);
+  const hadPeerRef = useRef(false);
+  const roundRef = useRef(0);
+  const toastTimer = useRef(0);
+  const toastSeq = useRef(0);
+  const soundRef = useRef(profile.soundOn);
+  roomRef.current = room;
+  sessionRef.current = session;
+  peerRef.current = peer;
+  soundRef.current = profile.soundOn;
+  const joiningRef = useRef(false);
+  joiningRef.current = joining;
+
+  const showToast = useCallback((text: string) => {
+    toastSeq.current += 1;
+    const id = toastSeq.current;
+    setToast({ id, text });
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => {
+      if (toastSeq.current === id) setToast(null);
+    }, 2600);
+  }, []);
+
+  const resetToHome = useCallback(() => {
+    clientRef.current?.leave();
+    clientRef.current = null;
+    window.clearTimeout(hostGoneTimer.current);
+    hadPeerRef.current = false;
+    roundRef.current = 0;
+    setRoom(null);
+    setSession(null);
+    setPeer({ player: null, online: false });
+    setConn({ state: 'idle', transport: 'relay' });
+    setRematchPending(false);
+    setJoinOpen(false);
+    setJoinStatus('idle');
+    setJoining(false);
+    setQrOpen(false);
+    setCreating(false);
+    setScreen('home');
+  }, []);
+
+  const startRoundRef = useRef<(game: GameId) => void>(() => {});
+
+  const attachClient = useCallback(
+    (c: RoomClient) => {
+      clientRef.current = c;
+      c.on('conn', (info) => setConn({ state: info.state, transport: info.transport }));
+      c.on('room', ({ game }) => {
+        setRoom((r) => (r && r.game !== game ? { ...r, game } : r));
+      });
+      c.on('peer', (info) => {
+        setPeer({ player: info.player, online: info.online });
+        const r = roomRef.current;
+        if (info.player && info.online) {
+          window.clearTimeout(hostGoneTimer.current);
+          if (!r) {
+            // guest just found the host
+            hadPeerRef.current = true;
+            setRoom({ code: c.code, isHost: false, game: c.game });
+            setJoinOpen(false);
+            setJoinStatus('idle');
+            setJoinError('');
+            setJoining(false);
+            setScreen('room');
+            audio.sfx('join');
+            setCheerAt(Date.now());
+            showToast(`加入成功！房主是 ${info.player.name}`);
+            return;
+          }
+          if (!hadPeerRef.current || info.joined) {
+            hadPeerRef.current = true;
+            audio.sfx('join');
+            setCheerAt(Date.now());
+            showToast(info.joined ? `${info.player.name} 加入房间啦！` : `${info.player.name} 回来啦！`);
+          }
+        } else if (!info.player) {
+          if (r && hadPeerRef.current) {
+            hadPeerRef.current = false;
+            if (!r.isHost) {
+              showToast('房主解散房间了');
+              resetToHome();
+            } else {
+              showToast('TA 离开房间了');
+              if (sessionRef.current) {
+                setSession(null);
+                setRematchPending(false);
+                setScreen('room');
+              }
+            }
+          }
+        } else if (info.player && !info.online && r) {
+          showToast(`${info.player.name} 掉线了，等待重连…`);
+          if (!r.isHost) {
+            window.clearTimeout(hostGoneTimer.current);
+            hostGoneTimer.current = window.setTimeout(() => {
+              const rr = roomRef.current;
+              if (rr && !rr.isHost && peerRef.current.player && !peerRef.current.online) {
+                showToast('和房主断开连接了，重新加入房间试试');
+                resetToHome();
+              }
+            }, 4800);
+          }
+        }
+      });
+      c.on('joinTimeout', () => {
+        if (!roomRef.current) {
+          setJoinStatus('notfound');
+          setJoining(false);
+        }
+      });
+      c.on('game', (msg) => {
+        if (msg.kind === 'start') {
+          const seed = Number(msg.data.seed) >>> 0;
+          const round = Number(msg.data.round) || 1;
+          if (round > roundRef.current) roundRef.current = round;
+          setSession({ game: msg.game, seed, round });
+          setRematchPending(false);
+          setScreen('game');
+          audio.sfx('select');
+        } else if (msg.kind === 'exit') {
+          if (sessionRef.current) {
+            setSession(null);
+            setRematchPending(false);
+            setScreen('room');
+            audio.sfx('back');
+          }
+        } else if (msg.kind === 'rematch') {
+          if (roomRef.current?.isHost) startRoundRef.current(msg.game);
+        }
+      });
+    },
+    [resetToHome, showToast],
+  );
+
+  /* ── sound ── */
+  useEffect(() => {
+    audio.setMuted(!profile.soundOn);
+  }, [profile.soundOn]);
+
+  useEffect(() => {
+    const unlock = () => {
+      audio.setMuted(!soundRef.current);
+      audio.unlock();
+      audio.playMusic();
+    };
+    window.addEventListener('pointerdown', unlock, { once: true, capture: true });
+    window.addEventListener('keydown', unlock, { once: true, capture: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock, { capture: true });
+      window.removeEventListener('keydown', unlock, { capture: true });
+    };
+  }, []);
+
+  /* ── room actions ── */
+  const onCreate = async () => {
+    if (creating) return;
+    audio.unlock();
+    audio.playMusic();
+    audio.sfx('tap');
+    setCreating(true);
+    setHomeError('');
+    const c = new RoomClient();
+    attachClient(c);
+    try {
+      const code = await c.create({ id: profile.id, name: profile.name, avatar: profile.avatar });
+      hadPeerRef.current = false;
+      roundRef.current = 0;
+      setRoom({ code, isHost: true, game: null });
+      setPeer({ player: null, online: false });
+      setConn({ state: 'connected', transport: 'relay' });
+      setScreen('room');
+      setCreating(false);
+      audio.sfx('whoosh');
+      window.history.replaceState(null, '', window.location.pathname);
+    } catch {
+      c.leave();
+      if (clientRef.current === c) clientRef.current = null;
+      setCreating(false);
+      setHomeError('联机服务器暂时连不上，检查一下网络再试一次吧。');
+    }
+  };
+
+  const joinWithCode = useCallback(
+    async (rawCode: string) => {
+      const code = normalizeCode(rawCode);
+      if (code.length !== 4 || joiningRef.current) return;
+      audio.unlock();
+      audio.playMusic();
+      audio.sfx('tap');
+      setJoining(true);
+      setJoinStatus('joining');
+      setJoinError('');
+      let c = clientRef.current;
+      try {
+        if (c && !c.isHost && c.code === code) {
+          c.retryJoin();
+        } else {
+          c?.leave();
+          c = new RoomClient();
+          attachClient(c);
+          await c.join(code, { id: profile.id, name: profile.name, avatar: profile.avatar });
+          // if the join already failed fast, the client is closed by now
+          if (clientRef.current !== c) return;
+        }
+        window.history.replaceState(null, '', window.location.pathname);
+      } catch {
+        if (c && clientRef.current === c) {
+          c.leave();
+          clientRef.current = null;
+        }
+        setJoining(false);
+        setJoinStatus('error');
+        setJoinError('联机服务器暂时连不上，检查一下网络后再试一次。');
+      }
+    },
+    [attachClient, profile.avatar, profile.id, profile.name],
+  );
+
+  // open join sheet from an invite link (?room=CODE) and try automatically
+  const autoRef = useRef(false);
+  useEffect(() => {
+    if (autoRef.current) return;
+    autoRef.current = true;
+    const param = normalizeCode(new URLSearchParams(window.location.search).get('room') ?? '');
+    if (param.length === 4) {
+      setJoinCode(param);
+      setJoinOpen(true);
+      const timer = window.setTimeout(() => void joinWithCode(param), 450);
+      return () => window.clearTimeout(timer);
+    }
+  }, [joinWithCode]);
+
+  const startRound = (game: GameId) => {
+    const c = clientRef.current;
+    const r = roomRef.current;
+    if (!c || !r || !r.isHost) return;
+    roundRef.current += 1;
+    const round = roundRef.current;
+    const seed = randomSeed();
+    c.sendGame(game, 'start', { seed, round });
+    setSession({ game, seed, round });
+    setRematchPending(false);
+    setScreen('game');
+    audio.sfx('select');
+  };
+  startRoundRef.current = startRound;
+
+  const onSelectGame = (game: GameId) => {
+    const c = clientRef.current;
+    if (!c || !roomRef.current?.isHost) return;
+    audio.sfx('tap');
+    c.selectGame(game);
+    setRoom((r) => (r ? { ...r, game } : r));
+  };
+
+  const onStart = () => {
+    const r = roomRef.current;
+    const p = peer;
+    if (!r?.isHost || !r.game || !p.player || !p.online) return;
+    audio.sfx('whoosh');
+    startRound(r.game);
+  };
+
+  const onRematch = () => {
+    const c = clientRef.current;
+    const s = sessionRef.current;
+    const r = roomRef.current;
+    if (!c || !s || !r) return;
+    audio.sfx('tap');
+    if (r.isHost) {
+      startRound(s.game);
+    } else {
+      c.sendGame(s.game, 'rematch', {});
+      setRematchPending(true);
+    }
+  };
+
+  const onExitGame = () => {
+    const c = clientRef.current;
+    const s = sessionRef.current;
+    if (c && s) c.sendGame(s.game, 'exit', {});
+    setSession(null);
+    setRematchPending(false);
+    setScreen('room');
+    audio.sfx('back');
+  };
+
+  const onLeaveRoom = () => {
+    audio.sfx('back');
+    resetToHome();
+  };
+
+  const onSaveProfile = (patch: { name: string; avatar: string }) => {
+    const next = { ...profile, ...patch };
+    setProfile(next);
+    saveProfile(next);
+    clientRef.current?.updateMe({ id: next.id, name: next.name, avatar: next.avatar });
+    audio.sfx('select');
+  };
+
+  const onToggleSound = () => {
+    const next = { ...profile, soundOn: !profile.soundOn };
+    setProfile(next);
+    saveProfile(next);
+    if (next.soundOn) {
+      audio.setMuted(false);
+      audio.unlock();
+      audio.playMusic();
+      audio.sfx('tap');
+    }
+  };
+
+  const shareUrl = room ? `${window.location.origin}${window.location.pathname}?room=${room.code}` : '';
+
+  return (
+    <div className="app">
+      {screen !== 'game' && (
+        <LobbyScene mode={screen === 'room' ? 'room' : 'home'} guestPresent={Boolean(peer.player && peer.online)} cheerAt={cheerAt} />
+      )}
+
+      {screen === 'home' && (
+        <HomeScreen
+          profile={profile}
+          creating={creating}
+          error={homeError}
+          onCreate={() => void onCreate()}
+          onJoinClick={() => {
+            audio.sfx('tap');
+            setJoinStatus('idle');
+            setJoinError('');
+            setJoinOpen(true);
+          }}
+          onEditProfile={() => {
+            audio.sfx('tap');
+            setProfileOpen(true);
+          }}
+          onToggleSound={onToggleSound}
+          onHowTo={() => {
+            audio.sfx('tap');
+            setHowToOpen(true);
+          }}
+        />
+      )}
+
+      {screen === 'room' && room && (
+        <RoomScreen
+          room={room}
+          me={profile}
+          peer={peer}
+          conn={conn}
+          onSelectGame={onSelectGame}
+          onStart={onStart}
+          onLeave={onLeaveRoom}
+          onEditProfile={() => {
+            audio.sfx('tap');
+            setProfileOpen(true);
+          }}
+          onToggleSound={onToggleSound}
+          onShowQr={() => {
+            audio.sfx('tap');
+            setQrOpen(true);
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'game' && session && clientRef.current && (
+        <GameScreen
+          key={session.round}
+          client={clientRef.current}
+          session={session}
+          me={profile}
+          opp={peer.player}
+          oppOnline={peer.online}
+          isHost={room?.isHost ?? false}
+          rematchPending={rematchPending}
+          onExit={onExitGame}
+          onRematch={onRematch}
+        />
+      )}
+
+      <JoinSheet
+        open={joinOpen}
+        code={joinCode}
+        status={joinStatus}
+        error={joinError}
+        onCodeChange={(value) => {
+          setJoinCode(normalizeCode(value));
+          if (joinStatus !== 'joining') {
+            setJoinStatus('idle');
+            setJoinError('');
+          }
+        }}
+        onSubmit={() => void joinWithCode(joinCode)}
+        onClose={() => {
+          if (joining) return;
+          setJoinOpen(false);
+          setJoinStatus('idle');
+          setJoinError('');
+          if (!room) window.history.replaceState(null, '', window.location.pathname);
+        }}
+      />
+
+      <ProfileSheet open={profileOpen} profile={profile} onSave={onSaveProfile} onClose={() => setProfileOpen(false)} />
+      <QrSheet open={qrOpen} onClose={() => setQrOpen(false)} url={shareUrl} code={room?.code ?? ''} onCopied={(ok) => showToast(ok ? '房间链接已复制，发给 TA 吧' : '复制失败了，手动长按选中复制吧')} />
+      <HowToSheet open={howToOpen} onClose={() => setHowToOpen(false)} />
+
+      {toast && <Toast text={toast.text} id={toast.id} />}
+      <ConfettiLayer />
+    </div>
+  );
+}
