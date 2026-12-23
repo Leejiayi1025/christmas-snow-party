@@ -3,7 +3,9 @@ import { mulberry32 } from '../../lib/prng';
 import type { RoomClient } from '../../net/room';
 
 export const WHACK_HOLES = 9;
-export const WHACK_TARGETS = 12;
+/** 每局随机 10–15 只小驯鹿，出现位置和顺序都由本局种子生成 */
+export const WHACK_MIN_TARGETS = 10;
+export const WHACK_MAX_TARGETS = 15;
 export const WHACK_COUNTDOWN_MS = 3000;
 export const WHACK_PENALTY_MS = 500;
 export const WHACK_GRACE_MS = 4500;
@@ -49,6 +51,7 @@ type WhackFx = (kind: 'hit' | 'wrong' | 'finish' | 'over', hole: number) => void
 export class WhackEngine {
   readonly round: number;
   readonly seed: number;
+  readonly totalTargets: number;
   readonly seq: number[];
   phase: 'countdown' | 'play' | 'over' = 'countdown';
   idx = 0;
@@ -78,9 +81,10 @@ export class WhackEngine {
     this.client = client;
     this.cb = cb;
     const rng = mulberry32((seed ^ 0x7f4a7c15) >>> 0);
+    this.totalTargets = WHACK_MIN_TARGETS + Math.floor(rng() * (WHACK_MAX_TARGETS - WHACK_MIN_TARGETS + 1));
     const seq: number[] = [];
     let prev = -1;
-    for (let i = 0; i < WHACK_TARGETS; i += 1) {
+    for (let i = 0; i < this.totalTargets; i += 1) {
       let hole = Math.floor(rng() * WHACK_HOLES);
       if (hole === prev) hole = (hole + 1 + Math.floor(rng() * (WHACK_HOLES - 1))) % WHACK_HOLES;
       seq.push(hole);
@@ -124,7 +128,7 @@ export class WhackEngine {
       if (this.oppFin) return;
       const done = Number(d.done);
       const err = Number(d.err);
-      if (!Number.isInteger(done) || done < 0 || done > WHACK_TARGETS) return;
+      if (!Number.isInteger(done) || done < 0 || done > this.totalTargets) return;
       const safeErr = Number.isInteger(err) && err >= 0 ? Math.min(999, err) : 0;
       if (done === this.oppProg.done && safeErr === this.oppProg.err) return;
       this.oppProg = { done: Math.max(this.oppProg.done, done), err: Math.max(this.oppProg.err, safeErr) };
@@ -142,7 +146,7 @@ export class WhackEngine {
       const ms = rawMs === null || rawMs === undefined ? null : Math.round(Number(rawMs));
       const safeErr = Number.isInteger(err) && err >= 0 ? Math.min(999, err) : this.oppProg.err;
       this.oppFin = { ms, err: safeErr, at: nowMs };
-      this.oppProg.done = WHACK_TARGETS;
+      this.oppProg.done = this.totalTargets;
       this.checkOver(nowMs);
       this.cb.hud();
     }
@@ -157,7 +161,7 @@ export class WhackEngine {
     if (hole === target) {
       this.idx += 1;
       this.spawnKey += 1;
-      if (this.idx >= WHACK_TARGETS) {
+      if (this.idx >= this.totalTargets) {
         const ms = Math.max(0, Math.round(nowMs - this.startAt)) + this.penaltyMs;
         audio.sfx('pop');
         this.cb.fx?.('hit', hole);
@@ -231,7 +235,7 @@ export class WhackEngine {
     if (my && !opp && nowMs - my.at >= WHACK_GRACE_MS) {
       opp = { ms: null, err: this.oppProg.err, at: nowMs };
       this.oppFin = opp;
-      this.oppProg.done = Math.min(this.oppProg.done, WHACK_TARGETS - 1);
+      this.oppProg.done = Math.min(this.oppProg.done, this.totalTargets - 1);
     }
     if (opp && !my && nowMs - opp.at >= WHACK_GRACE_MS) {
       my = { ms: null, err: this.errCount, at: nowMs };
@@ -263,13 +267,17 @@ export class WhackEngine {
     }
     const live = this.phase === 'play' ? Math.max(0, nowMs - this.startAt) + this.penaltyMs : 0;
     const timeMs = this.phase === 'over' ? (this.myFin?.ms ?? WHACK_CAP_MS + this.penaltyMs) : this.myFin ? (this.myFin.ms ?? live) : live;
-    const activeHole = this.phase === 'play' && !this.myFin && this.idx < WHACK_TARGETS ? this.seq[this.idx] : null;
-    const oppDone = this.oppFin ? (this.oppFin.ms === null ? Math.min(this.oppProg.done, WHACK_TARGETS - 1) : WHACK_TARGETS) : Math.min(this.oppProg.done, WHACK_TARGETS);
+    const activeHole = this.phase === 'play' && !this.myFin && this.idx < this.totalTargets ? this.seq[this.idx] : null;
+    const oppDone = this.oppFin
+      ? this.oppFin.ms === null
+        ? Math.min(this.oppProg.done, this.totalTargets - 1)
+        : this.totalTargets
+      : Math.min(this.oppProg.done, this.totalTargets);
     return {
       phase: this.phase,
       countdownLabel,
       idx: this.idx,
-      total: WHACK_TARGETS,
+      total: this.totalTargets,
       activeHole,
       spawnKey: this.spawnKey,
       timeMs,

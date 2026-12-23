@@ -6,6 +6,8 @@ export const MEMORY_GRID = 4;
 export const MEMORY_CARD_COUNT = MEMORY_GRID * MEMORY_GRID;
 export const MEMORY_COUNTDOWN_MS = 3000;
 export const MEMORY_MISMATCH_MS = 1150;
+/** 4×4 棋盘每局放 8 对，但具体是哪 8 对从下面的图案池里随机抽 */
+export const MEMORY_PAIRS_PER_ROUND = 8;
 
 export type MemoryColor = 'r' | 'g';
 export type MemoryCardState = 'down' | 'up' | 'matched';
@@ -17,6 +19,7 @@ export interface MemoryPair {
   name: string;
 }
 
+/** 圣诞图案池：每局随机抽 8 对，打几局都不重样 */
 export const MEMORY_PAIRS: MemoryPair[] = [
   { emoji: '🎄', accent: '#1fa86b', name: '圣诞树' },
   { emoji: '🎁', accent: '#e8453c', name: '礼物盒' },
@@ -26,6 +29,29 @@ export const MEMORY_PAIRS: MemoryPair[] = [
   { emoji: '🦌', accent: '#b4713d', name: '小驯鹿' },
   { emoji: '⭐', accent: '#f0b429', name: '小星星' },
   { emoji: '🧦', accent: '#c2333c', name: '圣诞袜' },
+  { emoji: '🕯️', accent: '#ffb347', name: '小蜡烛' },
+  { emoji: '❄️', accent: '#6fc3ff', name: '雪花' },
+  { emoji: '🍪', accent: '#c98a4b', name: '曲奇' },
+  { emoji: '🥛', accent: '#9fb8e0', name: '热牛奶' },
+  { emoji: '🧸', accent: '#b4713d', name: '玩具熊' },
+  { emoji: '🎅', accent: '#e8453c', name: '圣诞老人' },
+  { emoji: '🧝', accent: '#27d18b', name: '小精灵' },
+  { emoji: '🛷', accent: '#e06a4e', name: '雪橇' },
+  { emoji: '🌰', accent: '#a8653a', name: '栗子' },
+  { emoji: '🍭', accent: '#ff7ab0', name: '棒棒糖' },
+  { emoji: '🍫', accent: '#8b5a2b', name: '巧克力' },
+  { emoji: '🥨', accent: '#d9a45b', name: '蝴蝶脆饼' },
+  { emoji: '🧤', accent: '#6fa8dc', name: '手套' },
+  { emoji: '🧣', accent: '#e07a7a', name: '围巾' },
+  { emoji: '🏠', accent: '#f3c179', name: '小木屋' },
+  { emoji: '☕', accent: '#b8875a', name: '热咖啡' },
+  { emoji: '🎀', accent: '#ff7ab0', name: '蝴蝶结' },
+  { emoji: '🐧', accent: '#4b7bec', name: '小企鹅' },
+  { emoji: '🦊', accent: '#ff8a2b', name: '小狐狸' },
+  { emoji: '🐻', accent: '#a8653a', name: '棕熊' },
+  { emoji: '🐰', accent: '#9fb8e0', name: '小兔' },
+  { emoji: '🍊', accent: '#ff9a3c', name: '橘子' },
+  { emoji: '🎵', accent: '#8b5cf6', name: '音符' },
 ];
 
 export interface MemoryCard extends MemoryPair {
@@ -66,6 +92,7 @@ export class MemoryEngine {
   readonly myColor: MemoryColor;
   readonly oppColor: MemoryColor;
   readonly cards: MemoryCard[];
+  readonly totalPairs: number;
   phase: 'countdown' | 'play' | 'over' = 'countdown';
   cardState: MemoryCardState[] = Array.from({ length: MEMORY_CARD_COUNT }, () => 'down');
   owner: Array<MemoryColor | null> = Array.from({ length: MEMORY_CARD_COUNT }, () => null);
@@ -99,11 +126,13 @@ export class MemoryEngine {
     this.client = client;
     this.cb = cb;
     const rng = mulberry32((seed ^ 0x51a7e5) >>> 0);
+    const picked = shuffled(MEMORY_PAIRS, rng).slice(0, MEMORY_PAIRS_PER_ROUND);
     const deck: MemoryCard[] = [];
-    MEMORY_PAIRS.forEach((p, pair) => {
+    picked.forEach((p, pair) => {
       deck.push({ ...p, pair });
       deck.push({ ...p, pair });
     });
+    this.totalPairs = picked.length;
     this.cards = shuffled(deck, rng);
     this.unsub = client.on('game', (msg) => {
       if (this.disposed || msg.game !== 'memory') return;
@@ -176,7 +205,7 @@ export class MemoryEngine {
       this.lastMatchBy = this.turnColor;
       audio.sfx('ding');
       this.cb.fx?.('match', b);
-      if (this.matchedCount >= MEMORY_PAIRS.length) {
+      if (this.matchedCount >= this.totalPairs) {
         this.finishOver(nowMs);
       }
     } else {
@@ -274,7 +303,7 @@ export class MemoryEngine {
       myColor: this.myColor,
       oppColor: this.oppColor,
       matched: this.matchedCount,
-      totalPairs: MEMORY_PAIRS.length,
+      totalPairs: this.totalPairs,
       turns: this.turns,
       result: this.result,
       overVisible: this.phase === 'over' && nowMs >= this.overAt,

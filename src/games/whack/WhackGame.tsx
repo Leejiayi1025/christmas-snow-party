@@ -186,12 +186,12 @@ interface FloatItem {
   kind: 'hit' | 'wrong';
 }
 
-function resultCopy(result: 'win' | 'lose' | 'tie' | null, myMs: number | null, oppMs: number | null, err: number): { badge: string; title: string; desc: string } {
+function resultCopy(result: 'win' | 'lose' | 'tie' | null, myMs: number | null, oppMs: number | null, err: number, total: number): { badge: string; title: string; desc: string } {
   if (result === 'win') {
     return {
       badge: '🏆',
       title: '手速王者！',
-      desc: `12 只小驯鹿全部归位，你只用了 ${myMs === null ? '—' : (myMs / 1000).toFixed(1) + 's'}，比 TA 快了 ${oppMs === null ? '一大截' : Math.max(0, (oppMs - (myMs ?? oppMs)) / 1000).toFixed(1) + 's'}！`,
+      desc: `${total} 只小驯鹿全部归位，你只用了 ${myMs === null ? '—' : (myMs / 1000).toFixed(1) + 's'}，比 TA 快了 ${oppMs === null ? '一大截' : Math.max(0, (oppMs - (myMs ?? oppMs)) / 1000).toFixed(1) + 's'}！`,
     };
   }
   if (result === 'lose') {
@@ -313,7 +313,7 @@ export function WhackGame({ client, session, me, opp, oppOnline, isHost, rematch
   }, [hud.phase, hud.overVisible]);
 
   const playing = hud.phase === 'play';
-  const copy = resultCopy(hud.result, hud.myMs, hud.oppMs, hud.err);
+  const copy = resultCopy(hud.result, hud.myMs, hud.oppMs, hud.err, hud.total);
   const timeText = hud.myFinished && hud.myMs === null ? '—' : `${(hud.timeMs / 1000).toFixed(1)}s`;
   const oppFinishedText = hud.oppDnf ? '超时未完成' : `用时 ${((hud.oppMs ?? 0) / 1000).toFixed(1)}s`;
 
@@ -452,7 +452,7 @@ export function WhackGame({ client, session, me, opp, oppOnline, isHost, rematch
             <span className="gameover__badge" aria-hidden="true">
               {copy.badge}
             </span>
-            <p className="gameover__en">SNOW WHACK · 12 REINDEER</p>
+            <p className="gameover__en">SNOW WHACK · {hud.total} REINDEER</p>
             <h2 className="gameover__title">{copy.title}</h2>
             <div className="whack__compare">
               <div className={`whack__compare-card ${hud.result === 'win' ? 'is-best' : ''}`}>

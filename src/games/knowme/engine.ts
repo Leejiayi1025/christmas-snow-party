@@ -3,7 +3,8 @@ import { audio } from '../../lib/audio';
 import { mulberry32, shuffled } from '../../lib/prng';
 import type { RoomClient } from '../../net/room';
 
-export const KM_COUNT = 10;
+export const KM_MIN_COUNT = 8;
+export const KM_MAX_COUNT = 12;
 export const KM_ANSWER_MS = 25000;
 export const KM_REVEAL_MS = 3400;
 export const KM_COUNTDOWN_MS = 3000;
@@ -84,7 +85,14 @@ export class KnowMeEngine {
     this.client = client;
     this.cb = cb;
     const rng = mulberry32((seed ^ 0x51ed270b) >>> 0);
-    this.questions = shuffled(KNOWME_QUESTIONS, rng).slice(0, KM_COUNT);
+    // 每局从大题库随机抽 8–12 题，选项顺序也打乱；相同种子保证双方看到同一套题
+    const count = KM_MIN_COUNT + Math.floor(rng() * (KM_MAX_COUNT - KM_MIN_COUNT + 1));
+    this.questions = shuffled(KNOWME_QUESTIONS, rng)
+      .slice(0, count)
+      .map((item) => ({
+        q: item.q,
+        options: shuffled(item.options, rng) as [string, string, string, string],
+      }));
     this.subjectPicks = Array.from({ length: this.questions.length }, () => null);
     this.guessPicks = Array.from({ length: this.questions.length }, () => null);
     this.unsub = client.on('game', (msg) => {
@@ -228,7 +236,8 @@ export class KnowMeEngine {
   }
 
   verdict(): KnowMeVerdict {
-    return KNOWME_VERDICTS.find((v) => this.score >= v.min) ?? KNOWME_VERDICTS[KNOWME_VERDICTS.length - 1];
+    const ratio = this.questions.length > 0 ? this.score / this.questions.length : 0;
+    return KNOWME_VERDICTS.find((v) => ratio >= v.minRatio) ?? KNOWME_VERDICTS[KNOWME_VERDICTS.length - 1];
   }
 
   counts(): { myGuessTotal: number; myGuessHits: number; oppGuessTotal: number; oppGuessHits: number } {

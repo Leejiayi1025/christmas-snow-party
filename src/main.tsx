@@ -14,6 +14,7 @@ import './styles/whack.css';
 import './styles/connect.css';
 import './styles/memory.css';
 import './styles/auth.css';
+import './styles/music.css';
 import { initQuality } from './three/quality';
 
 initQuality();

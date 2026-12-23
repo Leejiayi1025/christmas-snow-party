@@ -3,7 +3,8 @@ import { audio } from '../../lib/audio';
 import { mulberry32, shuffled } from '../../lib/prng';
 import type { RoomClient } from '../../net/room';
 
-export const QUIZ_COUNT = 10;
+export const QUIZ_MIN_COUNT = 8;
+export const QUIZ_MAX_COUNT = 12;
 export const QUIZ_ANSWER_MS = 20000;
 export const QUIZ_REVEAL_MS = 3000;
 export const QUIZ_COUNTDOWN_MS = 3000;
@@ -69,7 +70,14 @@ export class QuizEngine {
     this.cb = cb;
     this.clientRef = client;
     const rng = mulberry32((seed ^ 0x9e3779b1) >>> 0);
-    this.questions = shuffled(QUIZ_QUESTIONS, rng).slice(0, QUIZ_COUNT);
+    // 每局从大题库里随机抽 8–12 题，题目顺序和选项顺序都打乱，双方用同一个种子得到完全相同的题面
+    const count = QUIZ_MIN_COUNT + Math.floor(rng() * (QUIZ_MAX_COUNT - QUIZ_MIN_COUNT + 1));
+    this.questions = shuffled(QUIZ_QUESTIONS, rng)
+      .slice(0, count)
+      .map((item) => ({
+        q: item.q,
+        options: shuffled(item.options, rng) as [string, string, string, string],
+      }));
     this.myPicks = Array.from({ length: this.questions.length }, () => null);
     this.oppPicks = Array.from({ length: this.questions.length }, () => null);
     this.unsub = client.on('game', (msg) => {
@@ -174,7 +182,8 @@ export class QuizEngine {
   }
 
   verdict(): QuizVerdict {
-    return QUIZ_VERDICTS.find((v) => this.score >= v.min) ?? QUIZ_VERDICTS[QUIZ_VERDICTS.length - 1];
+    const ratio = this.questions.length > 0 ? this.score / this.questions.length : 0;
+    return QUIZ_VERDICTS.find((v) => ratio >= v.minRatio) ?? QUIZ_VERDICTS[QUIZ_VERDICTS.length - 1];
   }
 
   hudState(): QuizHudState {

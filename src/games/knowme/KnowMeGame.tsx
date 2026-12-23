@@ -121,11 +121,12 @@ function Stage({
   );
 }
 
-function verdictLine(score: number): string {
-  if (score >= 10) return '十道全中，你们是不是偷偷对过答案？';
-  if (score >= 8) return '这默契不是一天两天了，记得夸夸彼此。';
-  if (score >= 6) return '大方向都很懂对方，剩下的小秘密慢慢解锁。';
-  if (score >= 4) return '一半靠了解一半靠运气，下次约会继续聊！';
+function verdictLine(score: number, total: number): string {
+  const ratio = total > 0 ? score / total : 0;
+  if (ratio >= 0.95) return '几乎道道全中，你们是不是偷偷对过答案？';
+  if (ratio >= 0.75) return '这默契不是一天两天了，记得夸夸彼此。';
+  if (ratio >= 0.55) return '大方向都很懂对方，剩下的小秘密慢慢解锁。';
+  if (ratio >= 0.35) return '一半靠了解一半靠运气，下次约会继续聊！';
   return '原来还有这么多不知道的小习惯，正好一个一个问出来。';
 }
 
@@ -179,16 +180,17 @@ export function KnowMeGame({ client, session, me, opp, oppOnline, isHost, rematc
   useEffect(() => {
     if (!hud.overVisible || overShown.current) return;
     overShown.current = true;
-    if (hud.score >= 6) {
+    const ratio = hud.total > 0 ? hud.score / hud.total : 0;
+    if (ratio >= 0.55) {
       burstConfetti({ count: 70, power: 720 });
       confettiRain(2400, 22);
       audio.sfx('win');
-    } else if (hud.score >= 4) {
+    } else if (ratio >= 0.35) {
       audio.sfx('match');
     } else {
       audio.sfx('lose');
     }
-  }, [hud.overVisible, hud.score]);
+  }, [hud.overVisible, hud.score, hud.total]);
 
   // keyboard 1–4 / A–D on desktop
   useEffect(() => {
@@ -229,6 +231,7 @@ export function KnowMeGame({ client, session, me, opp, oppOnline, isHost, rematc
   ) : null;
   const badge = reveal ? (reveal.match ? 'check' : 'cross') : 'q';
   const bothAnswered = hud.phase === 'question' && hud.myPick !== null && hud.oppAnswered;
+  const endRatio = hud.total > 0 ? hud.score / hud.total : 0;
 
   return (
     <div className="quiz km">
@@ -438,9 +441,9 @@ export function KnowMeGame({ client, session, me, opp, oppOnline, isHost, rematc
 
       {showOverlay && (
         <div className={`gameover ${hud.overVisible ? 'is-show' : ''}`} aria-hidden={!hud.overVisible}>
-          <div className={`gameover__card gameover__card--quiz gameover__card--km glass ${hud.score >= 6 ? 'is-win' : ''}`}>
+          <div className={`gameover__card gameover__card--quiz gameover__card--km glass ${endRatio >= 0.55 ? 'is-win' : ''}`}>
             <span className="gameover__badge" aria-hidden="true">
-              {hud.score >= 8 ? '💘' : hud.score >= 5 ? '💞' : '✨'}
+              {endRatio >= 0.75 ? '💘' : endRatio >= 0.45 ? '💞' : '✨'}
             </span>
             <p className="gameover__en">{hud.verdict.en}</p>
             <h2 className="gameover__title">{hud.verdict.title}</h2>
@@ -465,8 +468,8 @@ export function KnowMeGame({ client, session, me, opp, oppOnline, isHost, rematc
                 </strong>
               </div>
             </div>
-            <p className="gameover__fun">{verdictLine(hud.score)}</p>
-            <div className="quiz__dots" aria-label={`十题中猜对 ${hud.score} 题`}>
+            <p className="gameover__fun">{verdictLine(hud.score, hud.total)}</p>
+            <div className="quiz__dots" aria-label={`${hud.total} 题中猜对 ${hud.score} 题`}>
               {Array.from({ length: hud.total }, (_, i) => {
                 const item = hud.history[i];
                 return (

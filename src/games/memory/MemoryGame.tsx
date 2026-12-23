@@ -211,7 +211,7 @@ function resultCopy(hud: MemoryHudState, oppName: string): { badge: string; titl
     return {
       badge: '🤝',
       title: '平局！默契分半',
-      desc: '4 比 4，8 对卡牌一人一半，连记忆力都这么同步。',
+      desc: `${mine} 比 ${theirs}，${hud.totalPairs} 对卡牌一人一半，连记忆力都这么同步。`,
       fun: `本局一共翻了 ${hud.turns} 次牌，每一张都算数。`,
     };
   }
@@ -428,7 +428,7 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
                 <span>准备开局 · 红方先翻</span>
               </>
             ) : showOverlay ? (
-              <span>{hud.result === 'draw' ? '8 对全部配对，平局！' : hud.result === 'win' ? '你赢啦！🎉' : '这局结束啦'}</span>
+              <span>{hud.result === 'draw' ? `${hud.totalPairs} 对全部配对，平局！` : hud.result === 'win' ? '你赢啦！🎉' : '这局结束啦'}</span>
             ) : hud.myTurn ? (
               <>
                 <span className={`connect__disc connect__disc--${hud.myColor}`} aria-hidden="true" />
@@ -480,7 +480,7 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
             <span className="gameover__badge" aria-hidden="true">
               {copy.badge}
             </span>
-            <p className="gameover__en">SNOW MEMORY · 8 PAIRS</p>
+            <p className="gameover__en">SNOW MEMORY · {hud.totalPairs} PAIRS</p>
             <h2 className="gameover__title">{copy.title}</h2>
             <div className="memory__compare">
               <div className={`memory__compare-card ${hud.result === 'win' ? 'is-best' : ''}`}>

@@ -160,11 +160,12 @@ function Stage({
   );
 }
 
-function funLine(score: number): string {
-  if (score >= 10) return '十题全中！这份默契值得立刻击个掌（再抱一下也行）。';
-  if (score >= 8) return '几乎每个答案都一样，你们是真的懂彼此。';
-  if (score >= 6) return '大部分想法都一样，剩下的留着慢慢聊。';
-  if (score >= 4) return '一个爱吃甜一个爱吃咸，凑在一起才刚好。';
+function funLine(score: number, total: number): string {
+  const ratio = total > 0 ? score / total : 0;
+  if (ratio >= 0.95) return '几乎全中！这份默契值得立刻击个掌（再抱一下也行）。';
+  if (ratio >= 0.75) return '几乎每个答案都一样，你们是真的懂彼此。';
+  if (ratio >= 0.55) return '大部分想法都一样，剩下的留着慢慢聊。';
+  if (ratio >= 0.35) return '一个爱吃甜一个爱吃咸，凑在一起才刚好。';
   return '答案几乎全不一样，但越不一样越有聊不完的话题。';
 }
 
@@ -220,16 +221,17 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
   useEffect(() => {
     if (!hud.overVisible || overShown.current) return;
     overShown.current = true;
-    if (hud.score >= 6) {
+    const ratio = hud.total > 0 ? hud.score / hud.total : 0;
+    if (ratio >= 0.55) {
       burstConfetti({ count: 70, power: 720 });
       confettiRain(2400, 22);
       audio.sfx('win');
-    } else if (hud.score >= 4) {
+    } else if (ratio >= 0.35) {
       audio.sfx('match');
     } else {
       audio.sfx('lose');
     }
-  }, [hud.overVisible, hud.score]);
+  }, [hud.overVisible, hud.score, hud.total]);
 
   const myVariant: MascotVariant = isHost ? 'host' : 'guest';
   const oppVariant: MascotVariant = isHost ? 'guest' : 'host';
@@ -240,6 +242,7 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
   const timeFrac = hud.phase === 'question' ? hud.timeLeftMs / QUIZ_ANSWER_MS : hud.phase === 'reveal' ? hud.timeLeftMs / QUIZ_REVEAL_MS : 0;
   const timeSec = Math.ceil(hud.timeLeftMs / 1000);
   const matchCount = hud.history.filter((h) => h.match).length;
+  const endRatio = hud.total > 0 ? hud.score / hud.total : 0;
 
   return (
     <div className="quiz">
@@ -402,9 +405,9 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
 
       {showOverlay && (
         <div className={`gameover ${hud.overVisible ? 'is-show' : ''}`} aria-hidden={!hud.overVisible}>
-          <div className={`gameover__card gameover__card--quiz glass ${hud.score >= 6 ? 'is-win' : ''}`}>
+          <div className={`gameover__card gameover__card--quiz glass ${endRatio >= 0.55 ? 'is-win' : ''}`}>
             <span className="gameover__badge" aria-hidden="true">
-              {hud.score >= 8 ? '💘' : hud.score >= 5 ? '💞' : '✨'}
+              {endRatio >= 0.75 ? '💘' : endRatio >= 0.45 ? '💞' : '✨'}
             </span>
             <p className="gameover__en">{hud.verdict.en}</p>
             <h2 className="gameover__title">{hud.verdict.title}</h2>
@@ -413,8 +416,8 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
               <span>/ {hud.total}</span>
             </div>
             <p className="gameover__sub">{hud.verdict.desc}</p>
-            <p className="gameover__fun">{funLine(hud.score)}</p>
-            <div className="quiz__dots" aria-label={`十题中答对 ${matchCount} 题`}>
+            <p className="gameover__fun">{funLine(hud.score, hud.total)}</p>
+            <div className="quiz__dots" aria-label={`${hud.total} 题中答对 ${matchCount} 题`}>
               {Array.from({ length: hud.total }, (_, i) => {
                 const item = hud.history[i];
                 return (

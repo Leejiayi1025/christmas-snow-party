@@ -1,5 +1,6 @@
 ﻿import { useCallback, useEffect, useRef, useState } from 'react';
-import { audio } from './lib/audio';
+import { audio, DEFAULT_CAROL_ID, getCarol } from './lib/audio';
+import { getTrackBlob, loadMusicPrefs } from './lib/musicLibrary';
 import { ConfettiLayer } from './lib/confetti';
 import { randomSeed } from './lib/prng';
 import { clearGuestProfile, createGuestProfile, loadGuestProfile, loadProfile, saveProfile, type Profile } from './lib/storage';
@@ -14,6 +15,7 @@ import { RoomScreen } from './ui/RoomScreen';
 import { JoinSheet, type JoinStatus } from './ui/JoinSheet';
 import { AccountSheet } from './ui/AccountSheet';
 import { HowToSheet, QrSheet } from './ui/InfoSheets';
+import { MusicSheet } from './ui/MusicSheet';
 import { Toast } from './ui/Sheet';
 import { GameScreen } from './ui/GameScreen';
 import type { GameSession } from './games/types';
@@ -56,6 +58,7 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [howToOpen, setHowToOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [musicOpen, setMusicOpen] = useState(false);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
 
   const clientRef = useRef<RoomClient | null>(null);
@@ -250,6 +253,27 @@ export default function App() {
     };
   }, []);
 
+  /* ── music box: restore the last chosen carol / local track (without autoplay until a gesture) ── */
+  useEffect(() => {
+    let alive = true;
+    const prefs = loadMusicPrefs();
+    const carolId = getCarol(prefs.carolId || DEFAULT_CAROL_ID).id;
+    if (prefs.source === 'user' && prefs.userTrackId) {
+      const trackId = prefs.userTrackId;
+      const trackName = prefs.userTrackName || '我的音乐';
+      void getTrackBlob(trackId).then((blob) => {
+        if (!alive) return;
+        if (blob) audio.selectUserTrack({ id: trackId, name: trackName, blob }, false);
+        else audio.selectBuiltin(carolId, false);
+      });
+    } else {
+      audio.selectBuiltin(carolId, false);
+    }
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   /* ── room actions ── */
   const onCreate = async () => {
     if (creating) return;
@@ -408,6 +432,7 @@ export default function App() {
     resetToHome();
     autoRef.current = false;
     setProfileOpen(false);
+    setMusicOpen(false);
     setGuest(false);
     setProfile((prev) => ({ id: '', name: '', avatar: '', soundOn: prev.soundOn }));
     setAccount(null);
@@ -427,7 +452,7 @@ export default function App() {
 
   const baseHref = `${window.location.origin}${window.location.pathname}`;
   const roomShareUrl = room ? `${baseHref}?room=${room.code}` : '';
-  const shareUrl = roomShareUrl || `${baseHref}${guest ? '?trial=1' : ''}`;
+  const shareUrl = roomShareUrl || `${baseHref}?trial=1`;
   const posterUrl = new URL('poster.html', baseHref).toString();
 
   return (
@@ -468,6 +493,11 @@ export default function App() {
               onHowTo={() => {
                 audio.sfx('tap');
                 setHowToOpen(true);
+              }}
+              onMusic={() => {
+                audio.unlock();
+                audio.sfx('tap');
+                setMusicOpen(true);
               }}
             />
           )}
@@ -549,6 +579,13 @@ export default function App() {
             }
           />
           <HowToSheet open={howToOpen} onClose={() => setHowToOpen(false)} />
+          <MusicSheet
+            open={musicOpen}
+            onClose={() => setMusicOpen(false)}
+            soundOn={profile.soundOn}
+            onToggleSound={onToggleSound}
+            onToast={showToast}
+          />
         </>
       )}
 

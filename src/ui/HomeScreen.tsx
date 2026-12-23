@@ -14,9 +14,10 @@ interface HomeScreenProps {
   onShowQr: () => void;
   onToggleSound: () => void;
   onHowTo: () => void;
+  onMusic: () => void;
 }
 
-export function HomeScreen({ profile, creating, error, onCreate, onJoinClick, onEditProfile, onShowQr, onToggleSound, onHowTo }: HomeScreenProps) {
+export function HomeScreen({ profile, creating, error, onCreate, onJoinClick, onEditProfile, onShowQr, onToggleSound, onHowTo, onMusic }: HomeScreenProps) {
   return (
     <div className="home">
       <header className="home__top">
@@ -97,6 +98,10 @@ export function HomeScreen({ profile, creating, error, onCreate, onJoinClick, on
           <i>·</i>
           <button type="button" onClick={onShowQr} data-action="home-qr">
             分享二维码
+          </button>
+          <i>·</i>
+          <button type="button" onClick={onMusic} data-action="home-music">
+            音乐盒
           </button>
         </div>
       </section>
