@@ -77,8 +77,11 @@
 - **性能**：手机端自动降低 DPR、阴影贴图分辨率与粒子数量；主要游戏对象池化。
 - **首屏加载与更新**：
   - 首屏（登录 / 首页）只加载核心代码（约 119KB gzip）；3D 大厅和 8 款游戏、mqtt、二维码 / 音乐盒弹层都拆成按需加载的独立 chunk，首屏渲染后空闲时再后台预下载 3D / 游戏 chunk。
-  - `index.html` 内置即时显示的雪花加载动画和 12 秒慢网提示，不用等 JS 下载完才看到东西。
+  - `index.html` 内置即时显示的雪花加载动画，脚本加载失败 / 运行出错 / 超过 12 秒还没好时会直接显示中文原因和「刷新重试」按钮，不用等 JS 下载完才看到东西。
   - Service Worker 只预缓存图标和 manifest（约 250KB），**不缓存 HTML / JS / CSS**，每次打开直接走网络拿最新版本，旧版缓存不会把手机卡在旧代码上；新版 SW 接管后会自动刷新一次。
+- **老设备兼容**：
+  - 通过 `@vitejs/plugin-legacy` 同时产出两套代码：现代浏览器（Chrome 80+ / Safari 13+）走 `type="module"` + 少量 API polyfill；老一些的 iPhone（iOS 12+ Safari）和安卓 / 微信内置浏览器自动走 `nomodule` + SystemJS 的 legacy 包，不会因为新语法直接白屏。
+  - 启动时探测 WebGL2：不支持 WebGL2（或 3D 场景创建失败）的设备不会整页崩溃，登录 / 首页 / 房间照常用 CSS 雪夜背景；进入游戏时显示中文提示和「返回房间」按钮，而不是白屏（`src/ui/SceneBoundary.tsx`）。
 
 ## 本地开发
 
@@ -131,6 +134,7 @@ scripts/                  图标生成、字体清理、部署脚本
 | `node .qa/music.mjs` | 音乐盒：4 首内置颂歌、切换与刷新保持、本地 wav 导入（IndexedDB）、刷新恢复、删除回退、非法文件提示、0 console error |
 | `QA_GAME=whack node .qa/deep8.mjs` | 指定游戏完整一局 + 结算 + 再来一局 + 退出确认 + 房主离开（支持 whack / draw / quiz / knowme / connect / memory；quiz / knowme 题量按界面动态读取，whack 目标数按 10–15 动态循环） |
 | `node .qa/qrjoin.mjs` | 模拟扫码进房：房主建房后，一台全新手机打开 `?room=房间码`，验证登录页邀请横幅、点游客后自动加入、房主看到客人 |
+| `QA_URL=http://localhost:4175/christmas-snow-party/ node .qa/preview3.mjs` | 生产构建（先 `build:pages` 再 `vite preview --outDir dist-pages --base=/christmas-snow-party/ --port 4175`）：正常手机与禁用 WebGL2 的手机都能看到登录页并进首页，legacy / polyfill 资源可访问，0 请求失败 |
 | `node .qa/smoke8.mjs` | 登录两位账号进房后，依次进入 5 款新游戏（倒计时 / 基础玩法 / 退出确认回房间）；`QA_ONLY=snowball,sled,quiz node .qa/smoke8.mjs` 可冒烟旧 3 款 |
 | `QA_URL=https://leejiayi1025.github.io/christmas-snow-party/ node .qa/share.mjs` | 线上版本海报页与游客 / 二维码流程 |
 
@@ -142,5 +146,6 @@ scripts/                  图标生成、字体清理、部署脚本
 - 「忘记暗号」只能清空本设备上该账号的暗号后重新设置。
 - 联机依赖公共 MQTT 中继与 WebRTC，公共 broker 不保证 SLA（现在会同时连 4 个公共 broker 互为备份，但网络受限时仍可能全部连不上）；只传昵称、头像标识和游戏状态，不要在里面输入敏感信息。
 - 游客链接（`?trial=1`）和海报页是公开可访问的，任何人都能体验 8 款游戏；专属账号的猫头像和名字只在登录后显示。
-- GitHub Pages 在国内网络环境下可能加载较慢，需要网络能访问 `github.io`。如果手机打不开或卡在加载动画：先刷新 / 换 Wi-Fi 或流量重试；在微信里打开时若一直卡住，点右上角 `···` →「在浏览器打开」；进房间失败时加入弹层会给出重试和换网络提示。
+- GitHub Pages 在国内网络环境下可能加载较慢，需要网络能访问 `github.io`。如果手机打不开或卡在加载动画：先刷新 / 换 Wi-Fi 或流量重试；在微信里打开时若一直卡住，点右上角 `···` →「在浏览器打开」；进房间失败时加入弹层会给出重试和换网络提示。点「刷新重试」后如果立即又停在加载画面并显示「脚本加载失败」，基本就是当前网络访问 `github.io` 失败，需要换网络或换一个访问域名。
 - 如果手机曾经打开过旧版本：新版 Service Worker 接管后会自动刷新一次；若仍停留在旧页面，手动刷新一下即可。
+- 老浏览器 / 不支持 WebGL2 的设备：登录、首页、房间和 2D 小游戏可正常使用；3D 小游戏会提示「当前设备不支持 3D 游戏画面」，换 Safari / Chrome 即可。

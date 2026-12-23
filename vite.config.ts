@@ -1,10 +1,19 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import legacy from '@vitejs/plugin-legacy';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   plugins: [
     react(),
+    // 让老一些的 iPhone（iOS 12+ Safari）和安卓 / 微信内置浏览器也能跑起来：
+    // 现代浏览器拿到降级到 chrome80/safari13 的语法 + 少量 API polyfill；更老的浏览器走 nomodule + SystemJS 包
+    legacy({
+      targets: ['defaults', 'iOS >= 12', 'Android >= 6'],
+      modernTargets: ['chrome >= 80', 'safari >= 13', 'ios >= 13', 'firefox >= 78', 'edge >= 80'],
+      modernPolyfills: true,
+      renderLegacyChunks: true,
+    }),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'script',

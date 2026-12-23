@@ -15,6 +15,7 @@ const QrSheet = lazy(() => import('./ui/InfoSheets').then((m) => ({ default: m.Q
 const HowToSheet = lazy(() => import('./ui/InfoSheets').then((m) => ({ default: m.HowToSheet })));
 const MusicSheet = lazy(() => import('./ui/MusicSheet').then((m) => ({ default: m.MusicSheet })));
 import { AuthScreen } from './ui/AuthScreen';
+import { SceneBoundary, supportsWebGL } from './ui/SceneBoundary';
 import { HomeScreen } from './ui/HomeScreen';
 import { RoomScreen } from './ui/RoomScreen';
 import { JoinSheet, type JoinStatus } from './ui/JoinSheet';
@@ -42,6 +43,8 @@ export default function App() {
     return { id: '', name: '', avatar: '', soundOn: saved.soundOn };
   });
   const signedIn = Boolean(account || guest);
+  // 没有 WebGL2 的手机/浏览器也能正常登录、看首页和房间，只是不渲染 3D 背景，进游戏时给出中文提示
+  const [webglOk] = useState(() => supportsWebGL());
   const [screen, setScreen] = useState<Screen>('home');
   const [room, setRoom] = useState<RoomState | null>(null);
   const [peer, setPeer] = useState<{ player: { id: string; name: string; avatar: string } | null; online: boolean }>({ player: null, online: false });
@@ -472,13 +475,19 @@ export default function App() {
   return (
     <div className="app">
       {screen !== 'game' && (
-        <Suspense fallback={null}>
-          <LobbyScene
-            mode={signedIn && screen === 'room' ? 'room' : 'home'}
-            guestPresent={Boolean(signedIn && peer.player && peer.online)}
-            cheerAt={cheerAt}
-          />
-        </Suspense>
+        <SceneBoundary fallback={<div className="scene-fallback" aria-hidden="true" />}>
+          {webglOk ? (
+            <Suspense fallback={<div className="scene-fallback" aria-hidden="true" />}>
+              <LobbyScene
+                mode={signedIn && screen === 'room' ? 'room' : 'home'}
+                guestPresent={Boolean(signedIn && peer.player && peer.online)}
+                cheerAt={cheerAt}
+              />
+            </Suspense>
+          ) : (
+            <div className="scene-fallback" aria-hidden="true" />
+          )}
+        </SceneBoundary>
       )}
 
       {!signedIn ? (
@@ -547,26 +556,62 @@ export default function App() {
           )}
 
           {screen === 'game' && session && clientRef.current && (
-            <Suspense
+            <SceneBoundary
               fallback={
-                <div className="game-boot" role="status">
-                  <span className="spinner" aria-hidden="true" /> 正在进入游戏…
+                <div className="game-boot game-boot--error" role="alert">
+                  <span className="game-boot__icon" aria-hidden="true">
+                    🎄
+                  </span>
+                  <strong>3D 游戏画面没能加载出来</strong>
+                  <p>
+                    可能是网络不稳，或当前浏览器 / 设备不支持 3D 画面（WebGL2）。
+                    <br />
+                    请刷新重试，或换用 Safari / Chrome 打开。
+                  </p>
+                  <button type="button" className="btn3d btn3d--sm" onClick={onExitGame}>
+                    返回房间
+                  </button>
                 </div>
               }
             >
-              <GameScreen
-                key={session.round}
-                client={clientRef.current}
-                session={session}
-                me={profile}
-                opp={peer.player}
-                oppOnline={peer.online}
-                isHost={room?.isHost ?? false}
-                rematchPending={rematchPending}
-                onExit={onExitGame}
-                onRematch={onRematch}
-              />
-            </Suspense>
+              {webglOk ? (
+                <Suspense
+                  fallback={
+                    <div className="game-boot" role="status">
+                      <span className="spinner" aria-hidden="true" /> 正在进入游戏…
+                    </div>
+                  }
+                >
+                  <GameScreen
+                    key={session.round}
+                    client={clientRef.current}
+                    session={session}
+                    me={profile}
+                    opp={peer.player}
+                    oppOnline={peer.online}
+                    isHost={room?.isHost ?? false}
+                    rematchPending={rematchPending}
+                    onExit={onExitGame}
+                    onRematch={onRematch}
+                  />
+                </Suspense>
+              ) : (
+                <div className="game-boot game-boot--error" role="alert">
+                  <span className="game-boot__icon" aria-hidden="true">
+                    🎄
+                  </span>
+                  <strong>当前设备不支持 3D 游戏画面</strong>
+                  <p>
+                    这台手机的浏览器无法创建 WebGL2 画面，所以 3D 小游戏暂时打不开。
+                    <br />
+                    请换用系统自带浏览器（iPhone 用 Safari，安卓用 Chrome）再试；登录、首页和房间不受影响。
+                  </p>
+                  <button type="button" className="btn3d btn3d--sm" onClick={onExitGame}>
+                    返回房间
+                  </button>
+                </div>
+              )}
+            </SceneBoundary>
           )}
 
           <JoinSheet
