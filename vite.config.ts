@@ -25,8 +25,15 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webp}'],
-        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        // 只预缓存图标 / manifest 这类很小的静态资源。
+        // JS / CSS / HTML 不放进 Service Worker 缓存：每次打开都直接走网络拿最新版本
+        // （避免旧版缓存的 index.html 让手机一直停留在旧代码上，也避免首次安装时下载几 MB 拖慢加载）。
+        globPatterns: ['**/*.{ico,png,svg,webmanifest}'],
+        globIgnores: ['share-poster.png'],
+        navigateFallback: null,
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
         runtimeCaching: [
           {
             urlPattern: /\.(?:woff2?|ttf)$/i,

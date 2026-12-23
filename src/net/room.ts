@@ -1,4 +1,5 @@
-import mqtt, { type MqttClient } from 'mqtt';
+// mqtt.js 只在真正建房 / 加入房间时才按需加载（约 120KB），加快首屏
+import type { MqttClient } from 'mqtt';
 import type { GameId } from '../data/content';
 
 export interface PlayerInfo {
@@ -230,8 +231,17 @@ export class RoomClient {
    * The remaining brokers keep connecting / reconnecting in the background; whenever one comes
    * online we re-announce ourselves there so a shared broker is found even on flaky networks.
    */
-  private connectMqtt(): Promise<void> {
+  private async connectMqtt(): Promise<void> {
     this.setConn('connecting');
+    let mqttLib: typeof import('mqtt').default;
+    try {
+      const mod = await import('mqtt');
+      mqttLib = mod.default;
+    } catch {
+      this.setConn('error', '联机模块加载失败');
+      throw new Error('mqtt-load-failed');
+    }
+    if (this.closed) throw new Error('closed');
     return new Promise((resolve, reject) => {
       let settled = false;
       const failTimer = window.setTimeout(() => {
@@ -251,7 +261,7 @@ export class RoomClient {
         const clientId = `xsp_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
         let client: MqttClient;
         try {
-          client = mqtt.connect(url, {
+          client = mqttLib.connect(url, {
             clientId,
             clean: true,
             keepalive: 25,

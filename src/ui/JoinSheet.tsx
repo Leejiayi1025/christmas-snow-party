@@ -61,8 +61,18 @@ export function JoinSheet({ open, code, status, error, onCodeChange, onSubmit, o
           </span>
         </label>
 
-        {status === 'notfound' && <p className="form-msg form-msg--error">没有找到这个房间：检查一下房间码，或让 TA 重新创建一个房间。</p>}
-        {status === 'error' && <p className="form-msg form-msg--error">{error || '联机服务器暂时连不上，请检查网络后再试一次。'}</p>}
+        {status === 'notfound' && (
+          <p className="form-msg form-msg--error">
+            没有找到这个房间：确认 TA 还停在房间里、房间码没输错（不区分大小写），再点一次加入；也可以让 TA 重新创建房间。
+          </p>
+        )}
+        {status === 'error' && (
+          <p className="form-msg form-msg--error">
+            {error || '联机服务器暂时连不上，请检查网络后再试一次。'}
+            <br />
+            如果是在微信里打开，可以点右上角 ··· 选择「在浏览器打开」；也可以切换 Wi-Fi / 流量后再试。
+          </p>
+        )}
         {status === 'idle' && <p className="form-msg">房间码是 4 位字母和数字，不区分大小写，没有 0、1、O、I、L。</p>}
 
         <button type="submit" className="btn3d btn3d--lg btn3d--block" disabled={!ready}>

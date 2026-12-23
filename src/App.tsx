@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from 'react';
+﻿import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { audio, DEFAULT_CAROL_ID, getCarol } from './lib/audio';
 import { getTrackBlob, loadMusicPrefs } from './lib/musicLibrary';
 import { ConfettiLayer } from './lib/confetti';
@@ -8,16 +8,18 @@ import { accountProfile, loadSession, logoutAccount } from './lib/auth';
 import { ACCOUNTS, type AccountId } from './data/accounts';
 import { RoomClient, normalizeCode, type ConnState, type TransportKind } from './net/room';
 import type { GameId } from './data/content';
-import { LobbyScene } from './three/LobbyScene';
+// 3D 场景、8 款游戏、二维码 / 玩法 / 音乐盒都按需加载，首屏只下载登录和首页需要的代码
+const LobbyScene = lazy(() => import('./three/LobbyScene').then((m) => ({ default: m.LobbyScene })));
+const GameScreen = lazy(() => import('./ui/GameScreen').then((m) => ({ default: m.GameScreen })));
+const QrSheet = lazy(() => import('./ui/InfoSheets').then((m) => ({ default: m.QrSheet })));
+const HowToSheet = lazy(() => import('./ui/InfoSheets').then((m) => ({ default: m.HowToSheet })));
+const MusicSheet = lazy(() => import('./ui/MusicSheet').then((m) => ({ default: m.MusicSheet })));
 import { AuthScreen } from './ui/AuthScreen';
 import { HomeScreen } from './ui/HomeScreen';
 import { RoomScreen } from './ui/RoomScreen';
 import { JoinSheet, type JoinStatus } from './ui/JoinSheet';
 import { AccountSheet } from './ui/AccountSheet';
-import { HowToSheet, QrSheet } from './ui/InfoSheets';
-import { MusicSheet } from './ui/MusicSheet';
 import { Toast } from './ui/Sheet';
-import { GameScreen } from './ui/GameScreen';
 import type { GameSession } from './games/types';
 
 type Screen = 'home' | 'room' | 'game';
@@ -233,6 +235,16 @@ export default function App() {
     },
     [resetToHome, showToast],
   );
+
+  /* ── preload the heavy 3D / game chunks in the background after first paint (production only) ── */
+  useEffect(() => {
+    if (!import.meta.env.PROD) return;
+    const timer = window.setTimeout(() => {
+      void import('./three/LobbyScene');
+      void import('./ui/GameScreen');
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   /* ── sound ── */
   useEffect(() => {
@@ -460,11 +472,13 @@ export default function App() {
   return (
     <div className="app">
       {screen !== 'game' && (
-        <LobbyScene
-          mode={signedIn && screen === 'room' ? 'room' : 'home'}
-          guestPresent={Boolean(signedIn && peer.player && peer.online)}
-          cheerAt={cheerAt}
-        />
+        <Suspense fallback={null}>
+          <LobbyScene
+            mode={signedIn && screen === 'room' ? 'room' : 'home'}
+            guestPresent={Boolean(signedIn && peer.player && peer.online)}
+            cheerAt={cheerAt}
+          />
+        </Suspense>
       )}
 
       {!signedIn ? (
@@ -533,18 +547,26 @@ export default function App() {
           )}
 
           {screen === 'game' && session && clientRef.current && (
-            <GameScreen
-              key={session.round}
-              client={clientRef.current}
-              session={session}
-              me={profile}
-              opp={peer.player}
-              oppOnline={peer.online}
-              isHost={room?.isHost ?? false}
-              rematchPending={rematchPending}
-              onExit={onExitGame}
-              onRematch={onRematch}
-            />
+            <Suspense
+              fallback={
+                <div className="game-boot" role="status">
+                  <span className="spinner" aria-hidden="true" /> 正在进入游戏…
+                </div>
+              }
+            >
+              <GameScreen
+                key={session.round}
+                client={clientRef.current}
+                session={session}
+                me={profile}
+                opp={peer.player}
+                oppOnline={peer.online}
+                isHost={room?.isHost ?? false}
+                rematchPending={rematchPending}
+                onExit={onExitGame}
+                onRematch={onRematch}
+              />
+            </Suspense>
           )}
 
           <JoinSheet
@@ -570,30 +592,36 @@ export default function App() {
           />
 
           <AccountSheet open={profileOpen} profile={profile} guest={guest} onLogout={onLogout} onClose={() => setProfileOpen(false)} />
-          <QrSheet
-            open={qrOpen}
-            onClose={() => setQrOpen(false)}
-            url={shareUrl}
-            code={room?.code ?? ''}
-            posterUrl={posterUrl}
-            onCopied={(ok) =>
-              showToast(
-                ok
-                  ? room
-                    ? '房间链接已复制，发给 TA 吧'
-                    : '体验链接已复制，发给朋友吧'
-                  : '复制失败了，手动长按选中复制吧',
-              )
-            }
-          />
-          <HowToSheet open={howToOpen} onClose={() => setHowToOpen(false)} />
-          <MusicSheet
-            open={musicOpen}
-            onClose={() => setMusicOpen(false)}
-            soundOn={profile.soundOn}
-            onToggleSound={onToggleSound}
-            onToast={showToast}
-          />
+          <Suspense fallback={null}>
+            {qrOpen && (
+              <QrSheet
+                open
+                onClose={() => setQrOpen(false)}
+                url={shareUrl}
+                code={room?.code ?? ''}
+                posterUrl={posterUrl}
+                onCopied={(ok) =>
+                  showToast(
+                    ok
+                      ? room
+                        ? '房间链接已复制，发给 TA 吧'
+                        : '体验链接已复制，发给朋友吧'
+                      : '复制失败了，手动长按选中复制吧',
+                  )
+                }
+              />
+            )}
+            {howToOpen && <HowToSheet open onClose={() => setHowToOpen(false)} />}
+            {musicOpen && (
+              <MusicSheet
+                open
+                onClose={() => setMusicOpen(false)}
+                soundOn={profile.soundOn}
+                onToggleSound={onToggleSound}
+                onToast={showToast}
+              />
+            )}
+          </Suspense>
         </>
       )}
 

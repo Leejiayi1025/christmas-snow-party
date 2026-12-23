@@ -19,4 +19,15 @@ import { initQuality } from './three/quality';
 
 initQuality();
 
+// 新版 Service Worker 接管后自动刷新一次（仅当页面原本就由旧 SW 控制，避免首次安装时多余刷新）
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return;
+    reloaded = true;
+    window.location.reload();
+  });
+}
+
 createRoot(document.getElementById('root')!).render(<App />);
