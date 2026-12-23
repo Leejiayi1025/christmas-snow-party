@@ -11,7 +11,7 @@ import { quality } from '../../three/quality';
 import { Avatar } from '../../ui/Avatar';
 import { BackIcon, RefreshIcon } from '../../ui/icons';
 import type { GameProps } from '../types';
-import { CONNECT_COLS, CONNECT_ROWS, ConnectEngine, type ConnectColor, type ConnectHudState } from './engine';
+import { ConnectEngine, type ConnectColor, type ConnectHudState } from './engine';
 
 const CELL = 0.86;
 const BOARD_CY = -0.35;
@@ -33,13 +33,13 @@ function easeOutBounce(t: number): number {
   return n1 * u * u + 0.984375;
 }
 
-function Piece({ index, color, at, highlight }: { index: number; color: ConnectColor; at: number; highlight: boolean }) {
+function Piece({ index, cols, rows, color, at, highlight }: { index: number; cols: number; rows: number; color: ConnectColor; at: number; highlight: boolean }) {
   const ref = useRef<THREE.Group>(null);
-  const row = Math.floor(index / CONNECT_COLS);
-  const col = index % CONNECT_COLS;
-  const x = (col - 3) * CELL;
-  const baseY = (row - 2.5) * CELL;
-  const startY = baseY + (CONNECT_ROWS - row) * CELL + 1.7;
+  const row = Math.floor(index / cols);
+  const col = index % cols;
+  const x = (col - (cols - 1) / 2) * CELL;
+  const baseY = (row - (rows - 1) / 2) * CELL;
+  const startY = baseY + (rows - row) * CELL + 1.7;
   const glowTex = useMemo(() => glowTexture(), []);
 
   useFrame(({ clock }) => {
@@ -99,6 +99,9 @@ function ConnectStage({
   oppVariant,
   halfH,
   camCenterY,
+  level,
+  cols,
+  rows,
   board,
   placedAt,
   winLine,
@@ -108,12 +111,15 @@ function ConnectStage({
   oppVariant: MascotVariant;
   halfH: number;
   camCenterY: number;
+  level: number;
+  cols: number;
+  rows: number;
   board: Array<ConnectColor | null>;
   placedAt: number[];
   winLine: number[];
   cheerKey: number;
 }) {
-  const boardTex = useMemo(() => connectBoardTexture(), []);
+  const boardTex = useMemo(() => connectBoardTexture(cols, rows), [cols, rows]);
   const myAnim = useRef<MascotAnim>({});
   const oppAnim = useRef<MascotAnim>({});
   const winSet = useMemo(() => new Set(winLine), [winLine]);
@@ -161,18 +167,18 @@ function ConnectStage({
 
       {/* snow cabinet board */}
       <group position={[0, BOARD_CY, 0]}>
-        <RoundedBox args={[6.72, 5.86, 0.46]} radius={0.38} smoothness={4} position={[0, 0, -0.1]} castShadow receiveShadow>
+        <RoundedBox args={[cols * CELL + 0.7, rows * CELL + 0.7, 0.46]} radius={0.38} smoothness={4} position={[0, 0, -0.1]} castShadow receiveShadow>
           <meshStandardMaterial color="#dbe9fb" roughness={0.82} />
         </RoundedBox>
-        <RoundedBox args={[6.44, 5.58, 0.3]} radius={0.3} smoothness={4} position={[0, 0, -0.02]}>
+        <RoundedBox args={[cols * CELL + 0.42, rows * CELL + 0.42, 0.3]} radius={0.3} smoothness={4} position={[0, 0, -0.02]}>
           <meshStandardMaterial color="#9fbdec" roughness={0.7} />
         </RoundedBox>
         <mesh position={[0, 0, 0.145]}>
-          <planeGeometry args={[CONNECT_COLS * CELL, CONNECT_ROWS * CELL]} />
+          <planeGeometry args={[cols * CELL, rows * CELL]} />
           <meshStandardMaterial map={boardTex} roughness={0.78} />
         </mesh>
-        <mesh position={[0, 3.0, 0.05]} castShadow>
-          <boxGeometry args={[6.3, 0.24, 0.58]} />
+        <mesh position={[0, (rows * CELL) / 2 + 0.26, 0.05]} castShadow>
+          <boxGeometry args={[cols * CELL + 0.3, 0.24, 0.58]} />
           <meshStandardMaterial color="#f6faff" roughness={0.75} />
         </mesh>
       </group>
@@ -180,7 +186,9 @@ function ConnectStage({
       {/* pieces live in world space so the drop animation can start above the board */}
       <group position={[0, BOARD_CY, 0]}>
         {board.map((color, i) =>
-          color ? <Piece key={i} index={i} color={color} at={placedAt[i] ?? 0} highlight={winSet.has(i)} /> : null,
+          color ? (
+            <Piece key={`${level}-${i}`} index={i} cols={cols} rows={rows} color={color} at={placedAt[i] ?? 0} highlight={winSet.has(i)} />
+          ) : null,
         )}
       </group>
 
@@ -197,44 +205,31 @@ function ConnectStage({
   );
 }
 
-function resultCopy(hud: ConnectHudState): { badge: string; title: string; desc: string; fun: string } {
+function resultCopy(hud: ConnectHudState, oppName: string): { badge: string; title: string; desc: string; fun: string } {
+  const mine = hud.myWins;
+  const theirs = hud.oppWins;
+  const winRule = hud.levelResults[hud.levelResults.length - 1];
   if (hud.result === 'draw') {
     return {
       badge: '🤝',
-      title: '棋盘满啦 · 平局',
-      desc: '42 个礼盒把雪柜塞得满满当当，谁也没能连成 4 个。',
-      fun: '就差一丢丢！再来一局，说不定下一手就四连啦。',
+      title: '三局打满 · 平局！',
+      desc: `三局两胜打成 ${mine} : ${theirs}，连棋盘都要说你们势均力敌。`,
+      fun: '再来一局，决胜局里先连成 5 个的人就是赢家。',
     };
   }
   if (hud.result === 'win') {
-    if (hud.reason === 'resign') {
-      return {
-        badge: '🏆',
-        title: 'TA 认输啦！',
-        desc: '不战而胜～记得给 TA 一个抱抱，再来一局让 TA 赢回来。',
-        fun: `这一局一共下了 ${hud.moves} 手。`,
-      };
-    }
     return {
       badge: '🏆',
-      title: '四子连珠！',
-      desc: `第 ${hud.moves} 手，你的${hud.myColor === 'r' ? '红' : '绿'}礼盒连成一线，布局太漂亮啦。`,
-      fun: hud.myColor === 'r' ? '先手也能稳稳拿下，落子很有想法。' : '后手反杀！这波防守反击太精彩了。',
-    };
-  }
-  if (hud.reason === 'resign') {
-    return {
-      badge: '🎁',
-      title: '这局先认输啦',
-      desc: '没关系，下一局换个落子顺序再战，把场子找回来！',
-      fun: '认输不丢人，敢认输的人下一局更敢赢。',
+      title: '雪夜棋王就是你！',
+      desc: `三局两胜你以 ${mine} : ${theirs} 拿下比赛！${winRule?.reason === 'resign' ? '最后一局 TA 认输啦～' : '从 7×6 连 4 一路下到 7×7 连 5，布局太稳了。'}`,
+      fun: mine >= 2 && theirs === 0 ? '直接 2 : 0 横扫，对手连决胜局都没摸到！' : '先下一城、再下一城，关键局抗压能力满分。',
     };
   }
   return {
     badge: '❄️',
-    title: '差一步就四连了',
-    desc: `TA 在第 ${hud.moves} 手抢先连成了 4 个，下一局记得堵住那个口！`,
-    fun: '小提示：一边连自己的，一边看看 TA 有没有三个已经连成线。',
+    title: '惜败！下一场赢回来',
+    desc: `${oppName} 以 ${theirs} : ${mine} 拿下了三局两胜，下一局记得多堵 TA 的连线。`,
+    fun: winRule?.reason === 'resign' ? '认输不丢人，敢认输的人下一局更敢赢。' : '小提示：一边连自己的，一边看看 TA 有没有 3 个（决胜局 4 个）已经连成线。',
   };
 }
 
@@ -307,7 +302,7 @@ export function ConnectGame({ client, session, me, opp, oppOnline, isHost, remat
       let col = -1;
       if (/^Digit[1-7]$/.test(e.code)) col = Number(e.code.slice(5)) - 1;
       else if (/^Numpad[1-7]$/.test(e.code)) col = Number(e.code.slice(6)) - 1;
-      if (col < 0) return;
+      if (col < 0 || col >= hud.cols) return;
       if (hud.canDrop) {
         e.preventDefault();
         engine.drop(col);
@@ -315,22 +310,26 @@ export function ConnectGame({ client, session, me, opp, oppOnline, isHost, remat
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [engine, hud.canDrop]);
+  }, [engine, hud.canDrop, hud.cols]);
 
   const aspect = vp.w / Math.max(1, vp.h);
-  const halfH = Math.max(4.6, 3.36 / Math.max(0.4, aspect));
-  const centerFrac = aspect < 0.8 ? 0.355 : 0.42;
+  const halfH = Math.max(4.9, 3.5 / Math.max(0.4, aspect));
+  const centerFrac = aspect < 0.8 ? 0.35 : 0.42;
   const camCenterY = BOARD_CY - (0.5 - centerFrac) * 2 * halfH;
   const cellPx = (vp.h * CELL) / (2 * halfH);
   const boardCenterPxY = (0.5 - (BOARD_CY - camCenterY) / (2 * halfH)) * vp.h;
-  const boardLeft = vp.w / 2 - 3.5 * cellPx;
-  const boardTop = boardCenterPxY - 3 * cellPx;
+  const boardLeft = vp.w / 2 - (hud.cols * cellPx) / 2;
+  const boardTop = boardCenterPxY - (hud.rows * cellPx) / 2;
 
   const myVariant: MascotVariant = isHost ? 'host' : 'guest';
   const oppVariant: MascotVariant = isHost ? 'guest' : 'host';
-  const copy = resultCopy(hud);
-  const cheerKey = hud.moves + (showOverlay && hud.result === 'win' ? 100 : 0);
+  const oppName = opp?.name ?? 'TA';
+  const copy = resultCopy(hud, oppName);
+  const cheerKey = hud.moves + hud.level * 100 + (showOverlay && hud.result === 'win' ? 1000 : 0);
   const canResign = hud.phase === 'play' && !hud.winner;
+  const lastLevelResult = hud.levelResults.length ? hud.levelResults[hud.levelResults.length - 1] : null;
+  const nextLevel = hud.levelResults.length ? Math.min(hud.totalLevels - 1, hud.level + 1) : hud.level;
+  const nextCfg = nextLevel === 2 ? { cols: 7, rows: 7, win: 5 } : nextLevel === 1 ? { cols: 6, rows: 6, win: 4 } : { cols: 7, rows: 6, win: 4 };
 
   return (
     <div className="connect">
@@ -348,6 +347,9 @@ export function ConnectGame({ client, session, me, opp, oppOnline, isHost, remat
             oppVariant={oppVariant}
             halfH={halfH}
             camCenterY={camCenterY}
+            level={hud.level}
+            cols={hud.cols}
+            rows={hud.rows}
             board={hud.board}
             placedAt={hud.placedAt}
             winLine={hud.winLine}
@@ -361,16 +363,18 @@ export function ConnectGame({ client, session, me, opp, oppOnline, isHost, remat
         style={{
           left: boardLeft,
           top: boardTop,
-          width: 7 * cellPx,
-          height: 6 * cellPx,
+          width: hud.cols * cellPx,
+          height: hud.rows * cellPx,
+          gap: 0,
+          gridTemplateColumns: `repeat(${hud.cols}, 1fr)`,
           ['--cell' as string]: `${cellPx}px`,
           ['--my-piece' as string]: hud.myColor === 'r' ? '#ff5a52' : '#2fd08f',
         }}
         role="group"
         aria-label="棋盘列，点一列落子"
       >
-        {Array.from({ length: CONNECT_COLS }, (_, col) => {
-          const full = hud.heights[col] >= CONNECT_ROWS;
+        {Array.from({ length: hud.cols }, (_, col) => {
+          const full = hud.heights[col] >= hud.rows;
           return (
             <button
               key={col}
@@ -389,23 +393,39 @@ export function ConnectGame({ client, session, me, opp, oppOnline, isHost, remat
           <button type="button" className="icon-btn" onClick={() => (showOverlay ? onExit() : setConfirmExit(true))} aria-label="退出本局">
             <BackIcon size={20} />
           </button>
-          <div className="connect__pill glass" aria-label={`已下 ${hud.moves} 手`}>
-            <span>雪夜四子棋</span>
-            <strong>{hud.moves}</strong>
-            <small>手</small>
+          <div className="connect__pill glass" aria-label={`第 ${hud.level + 1} 局，共 ${hud.totalLevels} 局，已下 ${hud.moves} 手`}>
+            <span>
+              第 {hud.level + 1}/{hud.totalLevels} 局 · {hud.cols}×{hud.rows} 连{hud.win}
+            </span>
+            <strong>
+              {hud.myWins}
+              <small> : {hud.oppWins}</small>
+            </strong>
           </div>
           <button type="button" className="connect__resign glass" onClick={() => setConfirmResign(true)} disabled={!canResign} aria-label="认输">
             认输
           </button>
         </div>
 
+        <div className="connect__pips" aria-hidden="true">
+          {Array.from({ length: hud.totalLevels }, (_, i) => {
+            const r = hud.levelResults[i];
+            const cls = r ? `is-${r.myResult}` : i === hud.level && hud.phase !== 'over' ? 'is-now' : '';
+            return <i key={i} className={cls} />;
+          })}
+        </div>
+
         <div className="connect__bottom">
           <div className={`connect__turn glass ${hud.myTurn ? 'is-me' : 'is-opp'}`}>
             <span className={`connect__disc connect__disc--${hud.phase === 'countdown' ? 'r' : hud.turnColor}`} aria-hidden="true" />
             {hud.phase === 'countdown' ? (
-              <span>准备开局 · 红方先手</span>
+              <span>
+                准备第 {hud.level + 1} 局 · {hud.cols}×{hud.rows} 连{hud.win} · 红方先手
+              </span>
+            ) : hud.phase === 'reveal' ? (
+              <span>本局结束，下一局马上开始…</span>
             ) : showOverlay ? (
-              <span>{hud.result === 'draw' ? '棋盘满啦，平局！' : hud.winner === hud.myColor ? '你赢啦！🎉' : '这局结束啦'}</span>
+              <span>{hud.result === 'draw' ? `三局打满，${hud.myWins} : ${hud.oppWins} 平局！` : hud.result === 'win' ? '你赢下比赛啦！🎉' : '比赛结束啦'}</span>
             ) : hud.myTurn ? (
               <strong>轮到你啦！选一列放下礼盒</strong>
             ) : oppOnline ? (
@@ -420,13 +440,31 @@ export function ConnectGame({ client, session, me, opp, oppOnline, isHost, remat
           </div>
           <p className="connect__hint">
             你执{hud.myColor === 'r' ? '红' : '绿'} · {hud.myColor === 'r' ? '先手' : '后手'}
-            {aspect >= 0.8 ? ' · 键盘 1–7 也能落子' : ''} · 横、竖、斜连成 4 个礼盒就赢
+            {aspect >= 0.8 ? ` · 键盘 1–${hud.cols} 也能落子` : ''} · 横、竖、斜连成 {hud.win} 个礼盒赢下本局 · 三局两胜
           </p>
         </div>
       </div>
 
+      {hud.phase === 'reveal' && lastLevelResult && (
+        <div className="connect__level glass" aria-live="polite">
+          <strong>
+            {lastLevelResult.myResult === 'win' ? '🎉 这一局你拿下啦！' : lastLevelResult.myResult === 'lose' ? '这一局被 TA 拿下了' : '这一局平局'}
+          </strong>
+          <div className="connect__level-rows">
+            <span>
+              大比分 <b>{hud.myWins}</b> : <b>{hud.oppWins}</b>
+            </span>
+            <em>·</em>
+            <span>
+              下一局 {nextCfg.cols}×{nextCfg.rows} 连{nextCfg.win}
+            </span>
+          </div>
+          <small>{lastLevelResult.reason === 'resign' ? '有人认输，本局结束 · ' : ''}下一局马上开始…</small>
+        </div>
+      )}
+
       {hud.countdownLabel && !showOverlay && (
-        <div className="sb__count connect__count" key={hud.countdownLabel} aria-live="polite">
+        <div className="sb__count connect__count" key={`${hud.level}-${hud.countdownLabel}`} aria-live="polite">
           <span className={hud.countdownLabel === 'GO!' ? 'is-go' : ''}>{hud.countdownLabel}</span>
         </div>
       )}
@@ -434,8 +472,8 @@ export function ConnectGame({ client, session, me, opp, oppOnline, isHost, remat
       {confirmResign && !showOverlay && (
         <div className="game-confirm">
           <div className="game-confirm__card glass">
-            <strong>确定要认输吗？</strong>
-            <p>认输后这一局就算 TA 赢了，回到房间可以再来一局。</p>
+            <strong>确定要认输这一局吗？</strong>
+            <p>认输后本局算 TA 赢，比赛继续进行，回到房间可以重新开始。</p>
             <div className="game-confirm__btns">
               <button type="button" className="btn3d btn3d--ghost btn3d--sm" onClick={() => setConfirmResign(false)}>
                 继续下
@@ -478,16 +516,29 @@ export function ConnectGame({ client, session, me, opp, oppOnline, isHost, remat
             <span className="gameover__badge" aria-hidden="true">
               {copy.badge}
             </span>
-            <p className="gameover__en">SNOW CONNECT · 4 IN A ROW</p>
+            <p className="gameover__en">SNOW CONNECT · BEST OF 3</p>
             <h2 className="gameover__title">{copy.title}</h2>
             <div className="connect__result-chips">
               <span className={`connect__result-chip is-${hud.myColor}`}>
-                <i className="connect__disc connect__disc--r" aria-hidden="true" /> <Avatar value={me.avatar} alt={me.name} /> 你
+                <i className="connect__disc connect__disc--r" aria-hidden="true" /> <Avatar value={me.avatar} alt={me.name} /> 你 <b>{hud.myWins}</b>
               </span>
-              <em>VS</em>
+              <em>:</em>
               <span className={`connect__result-chip is-${hud.oppColor}`}>
-                <i className="connect__disc connect__disc--g" aria-hidden="true" /> <Avatar value={opp?.avatar} alt={opp?.name ?? 'TA'} /> {opp?.name ?? 'TA'}
+                <i className="connect__disc connect__disc--g" aria-hidden="true" /> <Avatar value={opp?.avatar} alt={oppName} /> {oppName} <b>{hud.oppWins}</b>
               </span>
+            </div>
+            <div className="connect__recap">
+              {hud.levelResults.map((r) => (
+                <div key={r.level} className={`connect__recap-row is-${r.myResult}`}>
+                  <span>
+                    {r.cols}×{r.rows} 连{r.win}
+                  </span>
+                  <b>
+                    {r.myResult === 'win' ? '你胜' : r.myResult === 'lose' ? `${oppName} 胜` : '平局'}
+                  </b>
+                  <i>{r.reason === 'resign' ? '认输' : `${r.moves} 手`}</i>
+                </div>
+              ))}
             </div>
             <p className="gameover__sub">{copy.desc}</p>
             <p className="gameover__fun">{copy.fun}</p>

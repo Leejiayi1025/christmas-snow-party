@@ -10,7 +10,7 @@ import { quality } from '../../three/quality';
 import { Avatar } from '../../ui/Avatar';
 import { BackIcon, RefreshIcon } from '../../ui/icons';
 import type { GameProps } from '../types';
-import { DRAW_COLORS, DRAW_DRAW_MS, DRAW_HINT_MS, DRAW_PAPER, DRAW_SIZE_VALUES, DrawEngine, type DrawHudState, type DrawStroke } from './engine';
+import { DRAW_COLORS, DRAW_DRAW_MS, DRAW_PAPER, DRAW_SIZE_VALUES, DrawEngine, type DrawHudState, type DrawStroke } from './engine';
 import { DRAW_LEVELS } from '../../data/drawWords';
 
 const COUNTDOWN_BUFFER = '准备开画';
@@ -78,6 +78,25 @@ function paintStroke(ctx: CanvasRenderingContext2D, stroke: DrawStroke, w: numbe
 function paintAll(ctx: CanvasRenderingContext2D, strokes: DrawStroke[], w: number, h: number): void {
   paintPaper(ctx, w, h);
   for (const s of strokes) paintStroke(ctx, s, w, h);
+}
+
+/** Small read-only canvas used in the end-of-game gallery. */
+function DrawThumb({ strokes }: { strokes: DrawStroke[] }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const w = 168;
+    const h = 168;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paintAll(ctx, strokes, w, h);
+  }, [strokes]);
+  return <canvas ref={ref} className="draw__thumb-canvas" aria-hidden="true" />;
 }
 
 /* ───────────────────────── 3D stage: easel + two mascots ───────────────────────── */
@@ -401,12 +420,13 @@ function DrawBoard({
 
 /* ───────────────────────── result copy ───────────────────────── */
 
-function resultCopy(n: number): { title: string; desc: string; badge: string } {
-  if (n >= 4) return { title: '神仙画手 & 灵魂猜手', desc: '四轮全中！你们俩简直是自带翻译的心灵画室。', badge: '🎨' };
-  if (n === 3) return { title: '默契画室', desc: '只差一点点就全中，下一局把最抽象的那张赢回来。', badge: '🖌️' };
-  if (n === 2) return { title: '抽象派搭档', desc: '一半靠画技一半靠默契，猜不出的那些都是快乐的谜。', badge: '✨' };
-  if (n === 1) return { title: '意识流组合', desc: '虽然只猜中一份，但画出来的每一张都值得收藏呀。', badge: '🖼️' };
-  return { title: '抽象艺术展', desc: '一幅也没猜中？恭喜你们开办了首届双人抽象画展。', badge: '🎭' };
+function resultCopy(score: number, max: number): { title: string; desc: string; badge: string } {
+  const ratio = max > 0 ? score / max : 0;
+  if (ratio >= 0.85) return { title: '神仙画手 & 灵魂猜手', desc: '默契分几乎拉满！你们俩简直是自带翻译的心灵画室。', badge: '🎨' };
+  if (ratio >= 0.65) return { title: '默契画室', desc: '大部分都秒猜中，下一局把最抽象的那张赢回来就满分啦。', badge: '🖌️' };
+  if (ratio >= 0.45) return { title: '抽象派搭档', desc: '一半靠画技一半靠默契，猜不出的那些都是快乐的谜。', badge: '✨' };
+  if (ratio >= 0.2) return { title: '意识流组合', desc: '虽然只拿到一部分默契分，但画出来的每一张都值得收藏呀。', badge: '🖼️' };
+  return { title: '抽象艺术展', desc: '画展办得很成功！下一局先从简单的词画起，默契分会涨得很快。', badge: '🎭' };
 }
 
 const LEVEL_CLASS = ['easy', 'mid', 'hard'];
@@ -427,6 +447,9 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
   const [color, setColor] = useState('c1');
   const [size, setSize] = useState(1);
   const [guessText, setGuessText] = useState('');
+  const [customText, setCustomText] = useState('');
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customErr, setCustomErr] = useState(false);
   const [shake, setShake] = useState(false);
   const [clearArmed, setClearArmed] = useState(false);
   const [cheerKey, setCheerKey] = useState(0);
@@ -472,6 +495,9 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
   useEffect(() => {
     setGuessText('');
     setClearArmed(false);
+    setCustomOpen(false);
+    setCustomText('');
+    setCustomErr(false);
   }, [hud.q, hud.phase === 'pick' ? 'p' : '']);
 
   // confetti each time a word is guessed
@@ -490,16 +516,16 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
   useEffect(() => {
     if (!hud.overVisible || overShown.current) return;
     overShown.current = true;
-    if (hud.guessedCount >= 2) {
+    if (hud.maxScore > 0 && hud.totalScore >= hud.maxScore * 0.6) {
       burstConfetti({ count: 70, power: 720 });
       confettiRain(2400, 22);
       audio.sfx('win');
-    } else if (hud.guessedCount === 1) {
+    } else if (hud.guessedCount >= 2) {
       audio.sfx('match');
     } else {
       audio.sfx('lose');
     }
-  }, [hud.overVisible, hud.guessedCount]);
+  }, [hud.overVisible, hud.totalScore, hud.maxScore, hud.guessedCount]);
 
   const submitGuess = (e: FormEvent) => {
     e.preventDefault();
@@ -507,7 +533,7 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
     const text = guessText.trim();
     if (!text) return;
     const res = engine.submitGuess(text);
-    if (res === 'wrong') {
+    if (res === 'wrong' || res === 'near') {
       setGuessText('');
       setShake(true);
       window.clearTimeout(shakeTimer.current);
@@ -515,6 +541,15 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
       inputRef.current?.focus();
     } else if (res === 'correct') {
       setGuessText('');
+    }
+  };
+
+  const submitCustom = (e: FormEvent) => {
+    e.preventDefault();
+    if (!engine.pickCustom(customText)) {
+      setCustomErr(true);
+      window.clearTimeout(shakeTimer.current);
+      shakeTimer.current = window.setTimeout(() => setCustomErr(false), 420);
     }
   };
 
@@ -546,9 +581,10 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
   const drawTimeLeftSec = Math.ceil(hud.timeLeftMs / 1000);
   const frac = hud.phase === 'draw' ? hud.timeLeftMs / DRAW_DRAW_MS : 0;
   const maskLen = hud.mask.length;
-  const copy = resultCopy(hud.guessedCount);
+  const copy = resultCopy(hud.totalScore, hud.maxScore);
   const wordDisplay = reveal?.word ?? hud.word ?? '';
   const roundRole = drawerIsMe ? '你画 · TA 猜' : 'TA 画 · 你猜';
+  const hintCountdown = Math.max(1, Math.ceil(hud.nextHintMs / 1000));
 
   return (
     <div className="draw">
@@ -581,10 +617,10 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
             <strong>{hud.phase === 'countdown' ? COUNTDOWN_BUFFER : `第 ${hud.q + 1} / ${hud.total} 轮`}</strong>
             <small>{hud.phase === 'countdown' ? '轮流当小画家' : roundRole}</small>
           </div>
-          <div className="draw__score glass" aria-label={`已猜中 ${hud.guessedCount} 个词`}>
-            <span>猜中</span>
-            <strong key={hud.guessedCount}>{hud.guessedCount}</strong>
-            <small>/ {hud.total}</small>
+          <div className="draw__score glass" aria-label={`默契分 ${hud.totalScore} / ${hud.maxScore}，已猜中 ${hud.guessedCount} 个词`}>
+            <span>默契分</span>
+            <strong key={hud.totalScore}>{hud.totalScore}</strong>
+            <small>/ {hud.maxScore}</small>
           </div>
         </div>
 
@@ -593,24 +629,58 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
         {hud.phase === 'pick' && (
           <div className="draw__pick glass">
             <div className="draw__pick-head">
-              <span className={`draw__role ${drawerIsMe ? 'is-drawer' : 'is-guesser'}`}>
-                {drawerIsMe ? '🎨 轮到你画' : `🔍 等 ${opp?.name ?? 'TA'} 选词`}
+              <span className="draw__cat">
+                {hud.categoryEmoji} 本轮主题 · {hud.categoryName}
               </span>
               <span className="draw__pick-time">
                 <strong>{Math.ceil(hud.pickTimeLeftMs / 1000)}</strong>s
               </span>
             </div>
-            <h3 className="draw__pick-title">{drawerIsMe ? '选一个词，画给 TA 猜' : `${opp?.name ?? 'TA'} 正在挑一个词…`}</h3>
+            <div className="draw__pick-role">
+              <span className={`draw__role ${drawerIsMe ? 'is-drawer' : 'is-guesser'}`}>
+                {drawerIsMe ? '🎨 轮到你画' : `🔍 等 ${opp?.name ?? 'TA'} 选词`}
+              </span>
+            </div>
+            <h3 className="draw__pick-title">{drawerIsMe ? '从同一主题里选一个词，或者自己出题' : `${opp?.name ?? 'TA'} 正在挑一个词…`}</h3>
             {drawerIsMe ? (
-              <div className="draw__choices">
-                {hud.options.map((opt, i) => (
-                  <button key={opt.word} type="button" className={`draw__choice draw__choice--${LEVEL_CLASS[opt.level]}`} onClick={() => engine.pick(i)}>
-                    <span className="draw__choice-lv">{DRAW_LEVELS[opt.level].name}</span>
-                    <strong>{opt.word}</strong>
-                    <small>{DRAW_LEVELS[opt.level].hint}</small>
+              <>
+                <div className="draw__choices">
+                  {hud.options.map((opt, i) => (
+                    <button key={opt.word} type="button" className={`draw__choice draw__choice--${LEVEL_CLASS[opt.level]}`} onClick={() => engine.pick(i)}>
+                      <span className="draw__choice-lv">{DRAW_LEVELS[opt.level].name}</span>
+                      <strong>{opt.word}</strong>
+                      <small>{DRAW_LEVELS[opt.level].hint}</small>
+                    </button>
+                  ))}
+                </div>
+                {customOpen ? (
+                  <form className={`draw__custom ${customErr ? 'is-shake' : ''}`} onSubmit={submitCustom}>
+                    <input
+                      className="draw__input draw__custom-input"
+                      value={customText}
+                      onChange={(e) => setCustomText(e.target.value.slice(0, 12))}
+                      placeholder="输入你想画的词（2–12 个字）"
+                      maxLength={12}
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      enterKeyHint="done"
+                      aria-label="自定义出词"
+                    />
+                    <button type="submit" className="btn3d btn3d--sm draw__send" disabled={customText.trim().length < 2}>
+                      就画它
+                    </button>
+                    <button type="button" className="draw__custom-cancel" onClick={() => setCustomOpen(false)}>
+                      取消
+                    </button>
+                  </form>
+                ) : (
+                  <button type="button" className="draw__custom-toggle" onClick={() => setCustomOpen(true)}>
+                    ✍️ 都不满意？自己出一个词
                   </button>
-                ))}
-              </div>
+                )}
+              </>
             ) : (
               <div className="draw__choices draw__choices--wait" aria-hidden="true">
                 {[0, 1, 2].map((i) => (
@@ -623,10 +693,10 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
               </div>
             )}
             <p className="draw__pick-note">
-              {drawerIsMe ? '别写字哦，只能画出来；15 秒不选会自动选第一个。' : '选好就开始画啦，准备好猜词！'}
+              {drawerIsMe ? '别写字哦，只能画出来；20 秒不选会自动选第一个。' : '选好就开始画啦，准备好猜词！'}
             </p>
             <div className="draw__pick-bar" aria-hidden="true">
-              <i style={{ width: `${Math.min(100, (hud.pickTimeLeftMs / 15000) * 100)}%` }} />
+              <i style={{ width: `${Math.min(100, (hud.pickTimeLeftMs / 20000) * 100)}%` }} />
             </div>
           </div>
         )}
@@ -640,7 +710,7 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
                     <span className={`draw__role ${reveal.guessed ? 'is-win' : 'is-lose'}`}>{reveal.guessed ? '🎉 猜中啦' : reveal.reason === 'skip' ? '⏭ 跳过本题' : '⌛ 时间到'}</span>
                     <span className="draw__word">{wordDisplay}</span>
                     <span className={`draw__stamp ${reveal.guessed ? 'is-ok' : 'is-miss'}`}>
-                      {reveal.guessed && reveal.ms !== null ? `${(reveal.ms / 1000).toFixed(1)}s` : reveal.guessed ? '默契 +1' : '下次加油'}
+                      {reveal.guessed && reveal.ms !== null ? `+${reveal.pts} 默契分 · ${(reveal.ms / 1000).toFixed(1)}s` : '下次加油'}
                     </span>
                   </div>
                 ) : drawerIsMe ? (
@@ -663,7 +733,11 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
                         ))}
                       </span>
                       <span className="draw__sub">
-                        {hud.hintOn ? '已经给出第一个字的提示啦' : `${maskLen} 个字 · ${Math.round(DRAW_HINT_MS / 1000)} 秒后透露第一个字`}
+                        {hud.hintStage >= 3
+                          ? `三次提示都用完啦 · 已亮出 ${hud.mask.filter((ch) => ch !== '?').length} 个字`
+                          : hud.hintOn
+                            ? `提示 ${hud.hintStage}/3 · ${hintCountdown} 秒后再多亮一个字`
+                            : `${maskLen} 个字 · ${hintCountdown} 秒后透露第一个字`}
                       </span>
                     </div>
                   </>
@@ -687,8 +761,9 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
               <div className="draw__bubbles" aria-live="polite">
                 {hud.phase === 'draw' &&
                   hud.guesses.slice(-3).map((g) => (
-                    <span key={g.id} className={`draw__bubble ${g.fromMe ? 'is-me' : 'is-opp'}`}>
-                      {g.fromMe ? '你' : (opp?.name ?? 'TA')}：{g.text}？
+                    <span key={g.id} className={`draw__bubble ${g.fromMe ? 'is-me' : 'is-opp'} ${g.near ? 'is-near' : ''}`}>
+                      {g.fromMe ? '你' : (opp?.name ?? 'TA')}：{g.text}
+                      {g.near ? '（很接近！）' : '？'}
                     </span>
                   ))}
               </div>
@@ -777,7 +852,7 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
             {revealing && (
               <div className="draw__next glass">
                 <span className="spinner" aria-hidden="true" />
-                {hud.q + 1 >= hud.total ? '四轮画完啦，马上看结果…' : `第 ${hud.q + 2} 轮马上开始，换 ${drawerIsMe ? 'TA' : '你'} 当小画家…`}
+                {hud.q + 1 >= hud.total ? '六轮画完啦，马上看画展和结果…' : `第 ${hud.q + 2} 轮马上开始，换 ${drawerIsMe ? 'TA' : '你'} 当小画家…`}
               </div>
             )}
 
@@ -815,15 +890,15 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
 
       {showOverlay && (
         <div className={`gameover ${hud.overVisible ? 'is-show' : ''}`} aria-hidden={!hud.overVisible}>
-          <div className={`gameover__card gameover__card--draw glass ${hud.guessedCount >= 2 ? 'is-win' : ''}`}>
+          <div className={`gameover__card gameover__card--draw glass ${hud.maxScore > 0 && hud.totalScore >= hud.maxScore * 0.6 ? 'is-win' : ''}`}>
             <span className="gameover__badge" aria-hidden="true">
               {copy.badge}
             </span>
-            <p className="gameover__en">DRAW &amp; GUESS · {hud.total} ROUNDS</p>
+            <p className="gameover__en">DRAW &amp; GUESS · {hud.total} ROUNDS · {hud.guessedCount} HITS</p>
             <h2 className="gameover__title">{copy.title}</h2>
             <div className="quiz__total draw__total">
-              <strong>{hud.guessedCount}</strong>
-              <span>/ {hud.total}</span>
+              <strong>{hud.totalScore}</strong>
+              <span>/ {hud.maxScore} 默契分</span>
             </div>
             <p className="gameover__sub">{copy.desc}</p>
             <div className="draw__recap">
@@ -837,8 +912,10 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
                     />
                   </span>
                   <strong>{r.word}</strong>
-                  <small>{r.drawerIsMe ? '你画' : 'TA 画'}</small>
-                  <em>{r.guessed && r.ms !== null ? `${(r.ms / 1000).toFixed(1)}s 猜中` : r.reason === 'skip' ? '跳过' : '没猜出'}</em>
+                  <small>
+                    {r.drawerIsMe ? '你画' : 'TA 画'} · {r.categoryName}
+                  </small>
+                  <em>{r.guessed && r.ms !== null ? `+${r.pts} 分 · ${(r.ms / 1000).toFixed(1)}s` : r.reason === 'skip' ? '跳过' : '没猜出'}</em>
                 </div>
               ))}
               {Array.from({ length: Math.max(0, hud.total - hud.results.length) }, (_, i) => (
@@ -850,6 +927,24 @@ export function DrawGame({ client, session, me, opp, oppOnline, isHost, rematchP
                 </div>
               ))}
             </div>
+            {hud.gallery.length > 0 && (
+              <div className="draw__gallery" aria-label="本局画展">
+                <p className="draw__gallery-title">🖼️ 本局画展 · {hud.gallery.length} 幅作品</p>
+                <div className="draw__gallery-grid">
+                  {hud.gallery.map((g) => (
+                    <figure key={g.q} className={`draw__art ${g.guessed ? 'is-ok' : 'is-miss'}`}>
+                      <DrawThumb strokes={g.strokes} />
+                      <figcaption>
+                        <strong>{g.word}</strong>
+                        <span>
+                          {g.drawerIsMe ? '你画' : 'TA 画'} · {g.guessed ? `+${g.pts}` : '未猜中'}
+                        </span>
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
+              </div>
+            )}
             {hud.bestMs !== null && (
               <p className="gameover__fun">
                 最快猜中 {(hud.bestMs / 1000).toFixed(1)} 秒{hud.avgMs !== null ? ` · 平均 ${(hud.avgMs / 1000).toFixed(1)} 秒` : ''}

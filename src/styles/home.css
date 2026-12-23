@@ -1347,6 +1347,68 @@
   }
 }
 
+/* 2.0: 14 game chips — keep the 4-column board compact on short phones */
+@media (max-height: 780px) and (max-width: 899px) {
+  .home__games {
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+
+  .home__game-chip {
+    gap: 2px;
+    padding: 4px 2px;
+    border-radius: 12px;
+  }
+
+  .home__game-chip strong {
+    font-size: 10.5px;
+  }
+
+  .game-badge {
+    width: 26px;
+    height: 26px;
+    border-radius: 9px;
+  }
+
+  .game-badge svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .home__cta {
+    margin-bottom: 8px;
+  }
+
+  .home__panel .btn3d--ghost {
+    margin-bottom: 6px;
+  }
+}
+
+@media (max-height: 680px) and (max-width: 899px) {
+  .home__games {
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+
+  .home__game-chip {
+    padding: 3px 2px;
+  }
+
+  .game-badge {
+    width: 23px;
+    height: 23px;
+  }
+
+  .game-badge svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .home__game-chip strong {
+    font-size: 10px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hero,
   .home__panel,

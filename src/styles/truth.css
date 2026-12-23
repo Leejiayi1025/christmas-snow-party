@@ -1,0 +1,665 @@
+/* ───────────────────────── 真心话 · 圣诞夜 (truth) ───────────────────────── */
+
+.truth {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 112%, #3a1228 0%, #140812 64%);
+  color: var(--ice-50);
+}
+
+.truth__stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 40vh;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.truth__stage canvas {
+  display: block;
+}
+
+.truth__stage::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 40%;
+  background: linear-gradient(180deg, rgba(20, 8, 18, 0) 0%, rgba(20, 8, 18, 0.86) 72%, #140812 100%);
+  pointer-events: none;
+}
+
+.truth__ui {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--safe-top) + 10px) 14px calc(var(--safe-bottom) + 8px);
+}
+
+.truth__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.truth__progress {
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.truth__hearts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 999px;
+}
+
+.truth__hearts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.truth__hearts .avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+}
+
+.truth__hearts strong {
+  font-family: var(--font-num);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--gold-300);
+  animation: truthScorePop 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.5);
+}
+
+.truth__hearts em {
+  font-style: normal;
+  font-size: 13px;
+  color: #fb7185;
+}
+
+.truth__space {
+  height: 22vh;
+  flex-shrink: 0;
+}
+
+.truth__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow-y: auto;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.truth__card {
+  flex-shrink: 0;
+  padding: 11px 14px 12px;
+  border-radius: 24px;
+  border: 1px solid rgba(251, 113, 133, 0.28);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.05));
+}
+
+.truth__card.is-me {
+  border-color: rgba(251, 113, 133, 0.55);
+  box-shadow: 0 0 0 1.5px rgba(251, 113, 133, 0.18), 0 14px 34px rgba(0, 0, 0, 0.35);
+}
+
+.truth__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.truth__cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.truth__role {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.truth__role .avatar {
+  width: 22px;
+  height: 22px;
+  font-size: 12px;
+}
+
+.truth__role.is-me {
+  color: #ffd0d8;
+}
+
+.truth__role.is-opp {
+  color: var(--ice-200);
+}
+
+.truth__timer {
+  margin-left: auto;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: var(--font-num);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ice-200);
+  background: rgba(255, 255, 255, 0.08);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.truth__timer.is-low {
+  color: #fff;
+  background: rgba(225, 29, 72, 0.9);
+  animation: truthBlink 0.9s ease-in-out infinite;
+}
+
+.truth__question {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(19px, 5.3vw, 24px);
+  line-height: 1.38;
+  color: #fff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.truth__cue {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #ffd9e0;
+}
+
+.truth__timebar {
+  height: 5px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.truth__timebar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fb7185, #ffd36b);
+  transition: width 0.1s linear;
+}
+
+.truth__timebar i.is-reveal {
+  background: linear-gradient(90deg, #f43f5e, #ffb3c1);
+}
+
+.truth__opts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.truth__opt {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px;
+  border-radius: 18px;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.05));
+  transition: transform 0.1s ease, border-color 0.2s ease, background 0.2s ease, opacity 0.25s ease, box-shadow 0.2s ease;
+}
+
+.truth__opt:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+.truth__opt:not(:disabled):hover {
+  border-color: rgba(251, 113, 133, 0.55);
+}
+
+.truth__opt.is-chosen {
+  border-color: rgba(251, 113, 133, 0.9);
+  background: linear-gradient(180deg, rgba(244, 63, 94, 0.34), rgba(159, 18, 57, 0.2));
+  box-shadow: 0 0 0 1.5px rgba(251, 113, 133, 0.35), 0 0 26px rgba(244, 63, 94, 0.35);
+}
+
+.truth__opt.is-dim {
+  opacity: 0.42;
+}
+
+.truth__letter {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  font-family: var(--font-num);
+  font-weight: 700;
+  font-size: 14px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.truth__opt.is-chosen .truth__letter {
+  color: #4c0519;
+  background: linear-gradient(180deg, #ffe4e6, #fb7185);
+  border-color: transparent;
+}
+
+.truth__opt-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.truth__opt-text {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ice-50);
+}
+
+.truth__heat {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.truth__heat.is-heat-0 {
+  color: #86efac;
+}
+.truth__heat.is-heat-1 {
+  color: #fda4af;
+}
+.truth__heat.is-heat-2 {
+  color: #fdba74;
+}
+.truth__heat.is-heat-3 {
+  color: #fca5a5;
+}
+
+.truth__chosen {
+  flex-shrink: 0;
+  font-size: 20px;
+  color: #fb7185;
+  animation: truthHeartBeat 0.7s ease-in-out infinite;
+}
+
+.truth__follow {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 211, 107, 0.35);
+  background: linear-gradient(180deg, rgba(255, 211, 107, 0.14), rgba(255, 211, 107, 0.04));
+  animation: truthRise 0.3s ease both;
+}
+
+.truth__follow-tag {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #3a2204;
+  background: linear-gradient(180deg, #fff0bd, #ffd36b);
+  white-space: nowrap;
+}
+
+.truth__follow p {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--gold-300);
+}
+
+.truth__foot {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 0 0;
+}
+
+.truth__reacts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.truth__reacts-label {
+  margin-right: 2px;
+  font-size: 11.5px;
+  color: var(--ice-200);
+  white-space: nowrap;
+}
+
+.truth__react-btn {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  font-size: 20px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  transition: transform 0.1s ease, background 0.15s ease;
+  touch-action: manipulation;
+}
+
+.truth__react-btn:active:not(:disabled) {
+  transform: scale(1.18);
+  background: rgba(251, 113, 133, 0.35);
+}
+
+.truth__react-btn:disabled {
+  opacity: 0.4;
+}
+
+.truth__wait {
+  left: 50%;
+  bottom: 68px;
+  transform: translateX(-50%);
+  z-index: 6;
+}
+
+.truth__count {
+  z-index: 18;
+}
+
+/* floating reactions */
+.truth__floats {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.truth__float {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 999px;
+  font-size: 26px;
+  line-height: 1;
+  background: rgba(20, 10, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+  animation: truthFloat 1.7s ease-out both;
+}
+
+.truth__float small {
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffd9e0;
+  white-space: nowrap;
+}
+
+.truth__float.is-side-0 {
+  left: 8%;
+  top: 36%;
+}
+
+.truth__float.is-side-1 {
+  right: 8%;
+  top: 44%;
+}
+
+.truth__float.is-side-2 {
+  left: 16%;
+  top: 28%;
+}
+
+.truth__float.is-side-3 {
+  right: 16%;
+  top: 34%;
+}
+
+.truth__float.is-side-4 {
+  left: 12%;
+  top: 48%;
+}
+
+/* result */
+.gameover__card--truth {
+  max-width: 392px;
+  width: 100%;
+  padding-top: 22px;
+}
+
+.truth__final {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 6px;
+}
+
+.truth__final > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 9px 6px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.truth__final > div.is-best {
+  border-color: rgba(251, 113, 133, 0.65);
+  background: rgba(244, 63, 94, 0.16);
+}
+
+.truth__final span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.truth__final .avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+}
+
+.truth__final strong {
+  font-family: var(--font-num);
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #fda4af;
+  text-shadow: 0 3px 0 rgba(136, 19, 55, 0.8);
+}
+
+.truth__final small {
+  font-size: 11px;
+  color: var(--ice-300);
+}
+
+.truth__final em {
+  font-style: normal;
+  font-family: var(--font-num);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--gold-300);
+}
+
+.truth__dots {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 8px 0 6px;
+}
+
+.truth__dot {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  font-family: var(--font-num);
+  font-size: 13px;
+  line-height: 1;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.truth__dot.is-me.is-heat-1 {
+  background: linear-gradient(180deg, #ffb3c1, #fb7185);
+  border-color: transparent;
+}
+.truth__dot.is-me.is-heat-2 {
+  background: linear-gradient(180deg, #ff8fa3, #f43f5e);
+  border-color: transparent;
+}
+.truth__dot.is-me.is-heat-3 {
+  background: linear-gradient(180deg, #ffd36b, #f43f5e);
+  border-color: transparent;
+  box-shadow: 0 0 10px rgba(244, 63, 94, 0.6);
+}
+
+.truth__dot.is-opp.is-heat-1 {
+  background: linear-gradient(180deg, #c7d2fe, #818cf8);
+  border-color: transparent;
+}
+.truth__dot.is-opp.is-heat-2 {
+  background: linear-gradient(180deg, #a5b4fc, #6366f1);
+  border-color: transparent;
+}
+.truth__dot.is-opp.is-heat-3 {
+  background: linear-gradient(180deg, #fde68a, #818cf8);
+  border-color: transparent;
+  box-shadow: 0 0 10px rgba(129, 140, 248, 0.6);
+}
+
+@keyframes truthScorePop {
+  0% {
+    transform: scale(1.7);
+    color: #fff;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes truthBlink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@keyframes truthHeartBeat {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.28);
+  }
+}
+
+@keyframes truthRise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes truthFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.6) rotate(-6deg);
+  }
+  16% {
+    opacity: 1;
+    transform: translateY(0) scale(1.1) rotate(3deg);
+  }
+  28% {
+    transform: translateY(-8px) scale(1) rotate(-2deg);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-46px) scale(1.04) rotate(4deg);
+  }
+}
+
+@media (min-width: 900px) {
+  .truth__question {
+    font-size: 24px;
+  }
+}

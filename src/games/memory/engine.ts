@@ -2,12 +2,16 @@ import { audio } from '../../lib/audio';
 import { mulberry32, shuffled } from '../../lib/prng';
 import type { RoomClient } from '../../net/room';
 
-export const MEMORY_GRID = 4;
-export const MEMORY_CARD_COUNT = MEMORY_GRID * MEMORY_GRID;
+export const MEMORY_LEVELS = [
+  { cols: 4, rows: 4 },
+  { cols: 4, rows: 5 },
+  { cols: 4, rows: 6 },
+] as const;
+export const MEMORY_TOTAL_LEVELS = MEMORY_LEVELS.length;
 export const MEMORY_COUNTDOWN_MS = 3000;
+export const MEMORY_REVEAL_MS = 3200;
 export const MEMORY_MISMATCH_MS = 1150;
-/** 4×4 棋盘每局放 8 对，但具体是哪 8 对从下面的图案池里随机抽 */
-export const MEMORY_PAIRS_PER_ROUND = 8;
+export const MEMORY_GRID = 4;
 
 export type MemoryColor = 'r' | 'g';
 export type MemoryCardState = 'down' | 'up' | 'matched';
@@ -19,7 +23,7 @@ export interface MemoryPair {
   name: string;
 }
 
-/** 圣诞图案池：每局随机抽 8 对，打几局都不重样 */
+/** 48 组圣诞图案：每关从池子里随机抽 8 / 10 / 12 对，打几局都不重样 */
 export const MEMORY_PAIRS: MemoryPair[] = [
   { emoji: '🎄', accent: '#1fa86b', name: '圣诞树' },
   { emoji: '🎁', accent: '#e8453c', name: '礼物盒' },
@@ -52,14 +56,43 @@ export const MEMORY_PAIRS: MemoryPair[] = [
   { emoji: '🐰', accent: '#9fb8e0', name: '小兔' },
   { emoji: '🍊', accent: '#ff9a3c', name: '橘子' },
   { emoji: '🎵', accent: '#8b5cf6', name: '音符' },
+  { emoji: '🍎', accent: '#e8453c', name: '苹果' },
+  { emoji: '🍇', accent: '#8b5cf6', name: '葡萄' },
+  { emoji: '🍓', accent: '#ff5a7a', name: '草莓' },
+  { emoji: '🌟', accent: '#f6b23c', name: '流星' },
+  { emoji: '🌙', accent: '#f3c179', name: '月亮' },
+  { emoji: '🎩', accent: '#3d5a98', name: '礼帽' },
+  { emoji: '🔥', accent: '#ff8a2b', name: '炉火' },
+  { emoji: '🧊', accent: '#6fc3ff', name: '冰块' },
+  { emoji: '🎿', accent: '#4fb2f2', name: '滑雪板' },
+  { emoji: '⛸️', accent: '#9fb8e0', name: '冰鞋' },
+  { emoji: '🎈', accent: '#ff5a5f', name: '气球' },
+  { emoji: '🌈', accent: '#27d18b', name: '彩虹' },
+  { emoji: '🦉', accent: '#b4713d', name: '猫头鹰' },
+  { emoji: '🐿️', accent: '#c98a4b', name: '松鼠' },
+  { emoji: '🍩', accent: '#ff7ab0', name: '甜甜圈' },
+  { emoji: '🥌', accent: '#6fa8dc', name: '冰壶' },
+  { emoji: '🎆', accent: '#f0b429', name: '烟花' },
 ];
 
 export interface MemoryCard extends MemoryPair {
   pair: number;
 }
 
+export interface MemoryLevelResult {
+  r: number;
+  g: number;
+}
+
 export interface MemoryHudState {
-  phase: 'countdown' | 'play' | 'over';
+  phase: 'countdown' | 'play' | 'reveal' | 'over';
+  level: number;
+  totalLevels: number;
+  cols: number;
+  rows: number;
+  levelTitle: string;
+  levelHint: string;
+  revealLeftMs: number;
   countdownLabel: string;
   cards: MemoryCard[];
   state: MemoryCardState[];
@@ -71,7 +104,11 @@ export interface MemoryHudState {
   turnColor: MemoryColor;
   myTurn: boolean;
   canFlip: boolean;
+  /** current level scores */
   scores: { r: number; g: number };
+  /** cumulative scores across all levels */
+  totalScores: { r: number; g: number };
+  levelResults: MemoryLevelResult[];
   myColor: MemoryColor;
   oppColor: MemoryColor;
   matched: number;
@@ -91,20 +128,28 @@ export class MemoryEngine {
   readonly meIsHost: boolean;
   readonly myColor: MemoryColor;
   readonly oppColor: MemoryColor;
-  readonly cards: MemoryCard[];
-  readonly totalPairs: number;
-  phase: 'countdown' | 'play' | 'over' = 'countdown';
-  cardState: MemoryCardState[] = Array.from({ length: MEMORY_CARD_COUNT }, () => 'down');
-  owner: Array<MemoryColor | null> = Array.from({ length: MEMORY_CARD_COUNT }, () => null);
-  flipAt: number[] = Array.from({ length: MEMORY_CARD_COUNT }, () => 0);
-  matchedAt: number[] = Array.from({ length: MEMORY_CARD_COUNT }, () => 0);
+  readonly totalLevels = MEMORY_TOTAL_LEVELS;
+
+  cards: MemoryCard[] = [];
+  totalPairs = 0;
+  level = 0;
+  cols: number = MEMORY_LEVELS[0].cols;
+  rows: number = MEMORY_LEVELS[0].rows;
+  phase: 'countdown' | 'play' | 'reveal' | 'over' = 'countdown';
+  cardState: MemoryCardState[] = [];
+  owner: Array<MemoryColor | null> = [];
+  flipAt: number[] = [];
+  matchedAt: number[] = [];
   pending: number[] = [];
   lockUntil = 0;
   turnColor: MemoryColor = 'r';
   scores: { r: number; g: number } = { r: 0, g: 0 };
+  totalScores: { r: number; g: number } = { r: 0, g: 0 };
+  levelResults: MemoryLevelResult[] = [];
   matchedCount = 0;
   turns = 0;
   countdownStart = 0;
+  revealStart = 0;
   overAt = 0;
   result: MemoryResult | null = null;
   lastMatchAt = 0;
@@ -125,8 +170,22 @@ export class MemoryEngine {
     this.oppColor = meIsHost ? 'g' : 'r';
     this.client = client;
     this.cb = cb;
-    const rng = mulberry32((seed ^ 0x51a7e5) >>> 0);
-    const picked = shuffled(MEMORY_PAIRS, rng).slice(0, MEMORY_PAIRS_PER_ROUND);
+    this.loadLevel(0);
+    this.unsub = client.on('game', (msg) => {
+      if (this.disposed || msg.game !== 'memory') return;
+      if (msg.data.r !== this.round) return;
+      this.handleMessage(msg.kind, msg.data);
+    });
+  }
+
+  private loadLevel(level: number): void {
+    const { cols, rows } = MEMORY_LEVELS[level];
+    this.level = level;
+    this.cols = cols;
+    this.rows = rows;
+    const rng = mulberry32((this.seed ^ (0x51a7e5 + level * 0x9e3779b9)) >>> 0);
+    const pairs = (cols * rows) / 2;
+    const picked = shuffled(MEMORY_PAIRS, rng).slice(0, pairs);
     const deck: MemoryCard[] = [];
     picked.forEach((p, pair) => {
       deck.push({ ...p, pair });
@@ -134,11 +193,19 @@ export class MemoryEngine {
     });
     this.totalPairs = picked.length;
     this.cards = shuffled(deck, rng);
-    this.unsub = client.on('game', (msg) => {
-      if (this.disposed || msg.game !== 'memory') return;
-      if (msg.data.r !== this.round) return;
-      this.handleMessage(msg.kind, msg.data);
-    });
+    const n = cols * rows;
+    this.cardState = Array.from({ length: n }, () => 'down');
+    this.owner = Array.from({ length: n }, () => null);
+    this.flipAt = Array.from({ length: n }, () => 0);
+    this.matchedAt = Array.from({ length: n }, () => 0);
+    this.pending = [];
+    this.lockUntil = 0;
+    this.turnColor = 'r';
+    this.scores = { r: 0, g: 0 };
+    this.matchedCount = 0;
+    this.turns = 0;
+    this.lastMatchAt = 0;
+    this.lastMatchBy = null;
   }
 
   dispose(): void {
@@ -166,13 +233,14 @@ export class MemoryEngine {
 
   private handleMessage(kind: string, d: Record<string, unknown>): void {
     if (kind !== 'flip') return;
-    if (this.phase === 'over') return;
+    if (this.phase === 'over' || this.phase === 'reveal') return;
+    if (Number(d.lv) !== this.level) return;
     const nowMs = this.now();
     if (this.phase === 'countdown') this.startPlaying(nowMs);
     // If a mismatch is still animating here, the opponent's new flip means their turn already began.
     if (this.lockUntil > 0) this.resolveMismatch(nowMs, false);
     const i = Number(d.i);
-    if (!Number.isInteger(i) || i < 0 || i >= MEMORY_CARD_COUNT) return;
+    if (!Number.isInteger(i) || i < 0 || i >= this.cols * this.rows) return;
     if (this.turnColor === this.myColor) return; // it's my turn, remote flip is stale
     if (this.pending.length >= 2 || this.cardState[i] !== 'down') return;
     this.applyFlip(i, nowMs);
@@ -206,7 +274,7 @@ export class MemoryEngine {
       audio.sfx('ding');
       this.cb.fx?.('match', b);
       if (this.matchedCount >= this.totalPairs) {
-        this.finishOver(nowMs);
+        this.finishLevel(nowMs);
       }
     } else {
       this.lockUntil = nowMs + MEMORY_MISMATCH_MS;
@@ -232,20 +300,37 @@ export class MemoryEngine {
   flip(i: number): void {
     if (this.phase !== 'play' || this.turnColor !== this.myColor) return;
     if (this.lockUntil > 0 || this.pending.length >= 2) return;
-    if (!Number.isInteger(i) || i < 0 || i >= MEMORY_CARD_COUNT) return;
+    if (!Number.isInteger(i) || i < 0 || i >= this.cols * this.rows) return;
     if (this.cardState[i] !== 'down') return;
     const nowMs = this.now();
     this.applyFlip(i, nowMs);
-    this.send('flip', { i });
+    this.send('flip', { i, lv: this.level });
+    this.cb.hud();
+  }
+
+  private finishLevel(nowMs: number): void {
+    this.levelResults.push({ ...this.scores });
+    this.totalScores.r += this.scores.r;
+    this.totalScores.g += this.scores.g;
+    this.pending = [];
+    this.lockUntil = 0;
+    if (this.level + 1 >= this.totalLevels) {
+      this.finishOver(nowMs);
+      return;
+    }
+    this.phase = 'reveal';
+    this.revealStart = nowMs;
+    audio.sfx('match');
+    this.cb.fx?.('over', -1);
     this.cb.hud();
   }
 
   private finishOver(nowMs: number): void {
     if (this.phase === 'over') return;
     this.phase = 'over';
-    this.overAt = nowMs + 820;
-    const mine = this.scores[this.myColor];
-    const theirs = this.scores[this.oppColor];
+    this.overAt = nowMs + 900;
+    const mine = this.totalScores[this.myColor];
+    const theirs = this.totalScores[this.oppColor];
     this.result = mine > theirs ? 'win' : mine < theirs ? 'lose' : 'draw';
     audio.sfx(this.result === 'win' ? 'win' : this.result === 'lose' ? 'lose' : 'ding');
     this.cb.fx?.('over', -1);
@@ -269,10 +354,32 @@ export class MemoryEngine {
       if (elapsed >= MEMORY_COUNTDOWN_MS) this.startPlaying(nowMs);
       return;
     }
+    if (this.phase === 'reveal') {
+      if (nowMs - this.revealStart >= MEMORY_REVEAL_MS) {
+        this.loadLevel(this.level + 1);
+        this.phase = 'countdown';
+        this.countdownStart = 0;
+        this.lastBeep = -1;
+        audio.sfx('whoosh');
+        this.cb.hud();
+      }
+      return;
+    }
     if (this.phase === 'play' && this.lockUntil > 0 && nowMs >= this.lockUntil) {
       this.resolveMismatch(nowMs);
       this.cb.hud();
     }
+  }
+
+  levelTitle(level = this.level): string {
+    const { cols, rows } = MEMORY_LEVELS[Math.max(0, Math.min(this.totalLevels - 1, level))];
+    return `第 ${Math.min(this.totalLevels, level + 1)} 关 · ${cols}×${rows} 翻翻乐`;
+  }
+
+  levelHint(level = this.level): string {
+    if (level === 0) return '翻开两张一样的卡配对，配对成功还能继续翻，先热热身！';
+    if (level === 1) return '第 2 关升级成 4×5：10 对卡牌，记住刚才翻过的位置～';
+    return '决胜关 4×6：12 对卡牌！三关总配对数多的人赢。';
   }
 
   hudState(): MemoryHudState {
@@ -288,6 +395,13 @@ export class MemoryEngine {
     const myTurn = this.phase === 'play' && this.turnColor === this.myColor;
     return {
       phase: this.phase,
+      level: this.level,
+      totalLevels: this.totalLevels,
+      cols: this.cols,
+      rows: this.rows,
+      levelTitle: this.levelTitle(),
+      levelHint: this.levelHint(),
+      revealLeftMs: this.phase === 'reveal' ? Math.max(0, MEMORY_REVEAL_MS - (nowMs - this.revealStart)) : 0,
       countdownLabel,
       cards: this.cards,
       state: this.cardState.slice(),
@@ -300,6 +414,8 @@ export class MemoryEngine {
       myTurn,
       canFlip: this.phase === 'play' && !locked && myTurn && this.pending.length < 2 && this.oppOnline,
       scores: { ...this.scores },
+      totalScores: { ...this.totalScores },
+      levelResults: this.levelResults.map((r) => ({ ...r })),
       myColor: this.myColor,
       oppColor: this.oppColor,
       matched: this.matchedCount,

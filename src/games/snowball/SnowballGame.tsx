@@ -11,7 +11,7 @@ import { quality } from '../../three/quality';
 import { Avatar } from '../../ui/Avatar';
 import { BackIcon, HeartIcon, RefreshIcon } from '../../ui/icons';
 import type { GameProps } from '../types';
-import { ARENA, MAX_HP, OBSTACLES, POWERUP_LIFE_MS, SnowballEngine, type Pickup } from './engine';
+import { ARENA, MAX_HP, POWERUP_LIFE_MS, SnowballEngine, type Pickup } from './engine';
 
 const FX_POOL = 16;
 const BALL_POOL = 26;
@@ -88,7 +88,7 @@ function Arena({
   const lastPhase = useRef(engine.phase);
   const heartGeo = useMemo(() => makeHeartGeometry(), []);
   const starGeo = useMemo(() => makeStarGeometry(), []);
-  const pickups = useMemo(() => engine.pickups.map((p) => ({ ...p })), [engine]);
+  const pickups = engine.pickups.map((p) => ({ ...p }));
   const glowTex = useMemo(() => glowTexture(), []);
   const aspect = size.width / size.height;
   const portrait = aspect < 0.9;
@@ -125,7 +125,7 @@ function Arena({
     // ── mascots
     const facingYaw = Math.atan2(engine.meFacing.x, engine.meFacing.z);
     const oppYaw = Math.atan2(engine.oppFacing.x, engine.oppFacing.z);
-    const over = engine.phase === 'over';
+    const over = engine.phase === 'over' || engine.phase === 'roundEnd';
     const meKo = over && engine.meHp <= 0;
     const oppKo = over && engine.oppHp <= 0;
     if (meRef.current) {
@@ -146,12 +146,12 @@ function Arena({
     meAnim.current.throwAt = engine.throwAt || undefined;
     meAnim.current.hitAt = engine.hitAt || undefined;
     meAnim.current.ko = meKo;
-    meAnim.current.cheer = over && engine.result?.winner === 'me';
+    meAnim.current.cheer = (engine.phase === 'over' && engine.result?.winner === 'me') || (engine.phase === 'roundEnd' && engine.roundResult?.winner === 'me');
     oppAnim.current.moving = engine.oppMoving && engine.phase === 'playing';
     oppAnim.current.throwAt = engine.oppThrowAt || undefined;
     oppAnim.current.hitAt = engine.oppHitAt || undefined;
     oppAnim.current.ko = oppKo;
-    oppAnim.current.cheer = over && engine.result?.winner === 'opp';
+    oppAnim.current.cheer = (engine.phase === 'over' && engine.result?.winner === 'opp') || (engine.phase === 'roundEnd' && engine.roundResult?.winner === 'opp');
     if (meHeld.current) meHeld.current.visible = engine.giantShots > 0 && engine.phase === 'playing';
     if (oppHeld.current) oppHeld.current.visible = engine.oppGiant > 0 && engine.phase === 'playing';
 
@@ -309,29 +309,29 @@ function Arena({
         </mesh>
       ))}
 
-      {/* ── obstacles: center tree + two giant gifts */}
-      <group position={[OBSTACLES[0].x, 0, OBSTACLES[0].z]}>
-        <mesh position={[0, 0.16, 0]} scale={[1.55, 0.42, 1.55]} receiveShadow castShadow>
-          <sphereGeometry args={[1, 18, 10]} />
-          <meshStandardMaterial color="#f1f7ff" roughness={0.95} />
-        </mesh>
-        <PineTree position={[0, 0.22, 0]} height={3.9} radius={0.98} star lights={44} />
-        <Glow position={[0, 4.2, 0.3]} scale={3.0} color="#ffc75a" opacity={0.3} />
-      </group>
-      <group position={[OBSTACLES[1].x, 0, OBSTACLES[1].z]}>
-        <mesh position={[0, 0.12, 0]} scale={[1.05, 0.34, 1.05]} receiveShadow>
-          <sphereGeometry args={[1, 16, 9]} />
-          <meshStandardMaterial color="#f1f7ff" roughness={0.95} />
-        </mesh>
-        <GiftBox position={[0, 0.1, 0]} size={1.28} color="#27c98a" ribbon="#ffe08a" rotation={0.42} />
-      </group>
-      <group position={[OBSTACLES[2].x, 0, OBSTACLES[2].z]}>
-        <mesh position={[0, 0.12, 0]} scale={[1.05, 0.34, 1.05]} receiveShadow>
-          <sphereGeometry args={[1, 16, 9]} />
-          <meshStandardMaterial color="#f1f7ff" roughness={0.95} />
-        </mesh>
-        <GiftBox position={[0, 0.1, 0]} size={1.28} color="#e8453c" ribbon="#ffe08a" rotation={-0.5} />
-      </group>
+      {/* ── obstacles: random layout every round (center tree + 2–3 giant gifts) */}
+      {engine.obstacles.map((ob, i) => (
+        <group key={`${engine.roundIndex}-${i}`} position={[ob.x, 0, ob.z]}>
+          {i === 0 ? (
+            <>
+              <mesh position={[0, 0.16, 0]} scale={[ob.r, 0.42, ob.r]} receiveShadow castShadow>
+                <sphereGeometry args={[1, 18, 10]} />
+                <meshStandardMaterial color="#f1f7ff" roughness={0.95} />
+              </mesh>
+              <PineTree position={[0, 0.22, 0]} height={3.9} radius={ob.r * 0.64} star lights={44} />
+              <Glow position={[0, 4.2, 0.3]} scale={3.0} color="#ffc75a" opacity={0.3} />
+            </>
+          ) : (
+            <>
+              <mesh position={[0, 0.12, 0]} scale={[ob.r * 1.12, 0.34, ob.r * 1.12]} receiveShadow>
+                <sphereGeometry args={[1, 16, 9]} />
+                <meshStandardMaterial color="#f1f7ff" roughness={0.95} />
+              </mesh>
+              <GiftBox position={[0, 0.1, 0]} size={ob.r * 1.38} color={i % 2 === 1 ? '#27c98a' : '#e8453c'} ribbon="#ffe08a" rotation={i * 0.7 - 0.5} />
+            </>
+          )}
+        </group>
+      ))}
 
       {/* ── corner decor outside the rink */}
       <PineTree position={[-6.2, 0, -5.6]} height={3.6} radius={1.0} lights={18} />
@@ -357,7 +357,7 @@ function Arena({
             <mesh geometry={heartGeo} scale={1.25} castShadow>
               <meshStandardMaterial color="#ff5c8a" emissive="#ff2d6a" emissiveIntensity={0.55} roughness={0.3} metalness={0.15} toneMapped={false} />
             </mesh>
-          ) : (
+          ) : pk.type === 'giant' ? (
             <group>
               <mesh geometry={starGeo} scale={1.1} castShadow>
                 <meshStandardMaterial color="#ffe08a" emissive="#ffb02e" emissiveIntensity={0.75} roughness={0.3} metalness={0.35} toneMapped={false} />
@@ -367,13 +367,24 @@ function Arena({
                 <meshStandardMaterial color="#f8fcff" emissive="#ffd36b" emissiveIntensity={0.35} roughness={0.8} />
               </mesh>
             </group>
+          ) : (
+            <group>
+              <mesh castShadow>
+                <octahedronGeometry args={[0.56, 0]} />
+                <meshStandardMaterial color="#7fd0ff" emissive="#38bdf8" emissiveIntensity={0.85} roughness={0.22} metalness={0.35} toneMapped={false} />
+              </mesh>
+              <mesh position={[0, 0, 0.02]} scale={[1, 1, 0.35]}>
+                <sphereGeometry args={[0.3, 14, 10]} />
+                <meshStandardMaterial color="#e0f2fe" emissive="#7dd3fc" emissiveIntensity={0.55} roughness={0.4} />
+              </mesh>
+            </group>
           )}
           <sprite scale={[2.4, 2.4, 1]} renderOrder={5}>
-            <spriteMaterial map={glowTex} color={pk.type === 'heart' ? '#ff6b95' : '#ffcf5c'} transparent opacity={0.6} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+            <spriteMaterial map={glowTex} color={pk.type === 'heart' ? '#ff6b95' : pk.type === 'shield' ? '#7fd0ff' : '#ffcf5c'} transparent opacity={0.6} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
           </sprite>
           <mesh rotation={[-Math.PI / 2 + 0.02, 0, 0]} position={[0, -0.93, 0]} renderOrder={2}>
             <ringGeometry args={[0.62, 0.78, 28]} />
-            <meshBasicMaterial color={pk.type === 'heart' ? '#ff8fb0' : '#ffd980'} transparent opacity={0.7} depthWrite={false} />
+            <meshBasicMaterial color={pk.type === 'heart' ? '#ff8fb0' : pk.type === 'shield' ? '#7fd0ff' : '#ffd980'} transparent opacity={0.7} depthWrite={false} />
           </mesh>
         </group>
       ))}
@@ -466,6 +477,8 @@ function Hearts({ hp, side }: { hp: number; side: 'me' | 'opp' }) {
 }
 
 export function SnowballGame({ client, session, me, opp, oppOnline, isHost, rematchPending, onExit, onRematch }: GameProps) {
+  const refreshRef = useRef<() => void>(() => {});
+  const queued = useRef(false);
   const engine = useMemo(
     () =>
       new SnowballEngine(session.round, session.seed, isHost ? 'host' : 'guest', me.id, opp?.id ?? 'opponent', client, {
@@ -477,8 +490,6 @@ export function SnowballGame({ client, session, me, opp, oppOnline, isHost, rema
   );
   const [hud, setHud] = useState(() => engine.hudState());
   const [confirmExit, setConfirmExit] = useState(false);
-  const refreshRef = useRef<() => void>(() => {});
-  const queued = useRef(false);
 
   useEffect(() => {
     refreshRef.current = () => {
@@ -614,9 +625,25 @@ export function SnowballGame({ client, session, me, opp, oppOnline, isHost, rema
             <span className="sb__timer-label">SNOWBALL</span>
             <strong>{hud.timeText}</strong>
           </div>
-          <div className={`sb__giant ${hud.giantShots > 0 ? 'is-on' : ''}`} aria-label={`巨型雪球 ${hud.giantShots} 发`}>
-            <span aria-hidden="true">✦</span> ×{hud.giantShots}
+          <div className="sb__top-chips">
+            <div className={`sb__giant ${hud.giantShots > 0 ? 'is-on' : ''}`} aria-label={`巨型雪球 ${hud.giantShots} 发`}>
+              <span aria-hidden="true">✦</span> ×{hud.giantShots}
+            </div>
+            <div className={`sb__shield ${hud.shield ? 'is-on' : ''}`} aria-label={hud.shield ? '护盾已装备' : '暂无护盾'}>
+              🛡
+            </div>
           </div>
+        </div>
+
+        <div className="sb__round glass" aria-label={`三局两胜，第 ${hud.roundIndex + 1} 局，你赢 ${hud.myRoundWins} 局，TA 赢 ${hud.oppRoundWins} 局`}>
+          <span>
+            三局两胜 · 第 {hud.roundIndex + 1}/{hud.totalRounds} 局
+          </span>
+          <strong>
+            {hud.myRoundWins}
+            <em>:</em>
+            {hud.oppRoundWins}
+          </strong>
         </div>
 
         <div className="sb__score glass">
@@ -641,13 +668,13 @@ export function SnowballGame({ client, session, me, opp, oppOnline, isHost, rema
           </div>
         </div>
 
-        {hud.countdownLabel && !result && (
-          <div className="sb__count" key={hud.countdownLabel} aria-live="polite">
+        {hud.countdownLabel && !result && hud.phase !== 'roundEnd' && (
+          <div className="sb__count" key={`${hud.roundIndex}-${hud.countdownLabel}`} aria-live="polite">
             <span className={hud.countdownLabel === 'GO!' ? 'is-go' : ''}>{hud.countdownLabel}</span>
           </div>
         )}
 
-        {hud.toast && !result && (
+        {hud.toast && !result && hud.phase !== 'roundEnd' && (
           <div className="sb__toast" key={hud.toast.id}>
             {hud.toast.text}
           </div>
@@ -660,7 +687,18 @@ export function SnowballGame({ client, session, me, opp, oppOnline, isHost, rema
         )}
       </div>
 
-      {hud.phase !== 'over' && (
+      {hud.phase === 'roundEnd' && hud.roundResult && (
+        <div className={`sb__roundend glass is-${hud.roundResult.winner}`} aria-live="polite">
+          <strong>
+            {hud.roundResult.winner === 'me' ? `🎉 第 ${hud.roundIndex + 1} 局你拿下！` : hud.roundResult.winner === 'opp' ? `第 ${hud.roundIndex + 1} 局被 TA 拿下` : `第 ${hud.roundIndex + 1} 局打平`}
+          </strong>
+          <span>
+            大比分 {hud.myRoundWins} : {hud.oppRoundWins} · 下一局随机新障碍，马上开始…
+          </span>
+        </div>
+      )}
+
+      {(hud.phase === 'playing' || hud.phase === 'countdown') && (
         <div className="sb__controls">
           <div
             ref={joyBase}
@@ -731,17 +769,14 @@ export function SnowballGame({ client, session, me, opp, oppOnline, isHost, rema
             <span className="gameover__badge" aria-hidden="true">
               {win ? '🏆' : draw ? '🤝' : '💪'}
             </span>
-            <h2 className="gameover__title">{win ? '你赢啦！' : draw ? '平局！' : '惜败一局'}</h2>
+            <h2 className="gameover__title">{win ? '三局两胜，你赢啦！' : draw ? '三局打平！' : '惜败一场'}</h2>
             <p className="gameover__sub">
-              {result.reason === 'ko'
-                ? win
-                  ? '把 TA 的爱心全部打光啦，漂亮！'
-                  : '爱心被打光啦，下一局躲一下雪球～'
-                : win
-                  ? '时间到！你剩下的爱心更多'
-                  : draw
-                    ? '时间到！两边剩下的爱心一样多'
-                    : '时间到！TA 剩下的爱心更多'}
+              大比分 {hud.myRoundWins} : {hud.oppRoundWins} ·{' '}
+              {win
+                ? '先赢两局拿下比赛，走位和雪球都太稳了！'
+                : draw
+                  ? '三局打完两边胜局一样多，默契拉满。'
+                  : 'TA 先赢下两局，下一场记得捡护盾和爱心～'}
             </p>
             <div className="gameover__stats">
               <div>

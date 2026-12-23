@@ -343,3 +343,129 @@
     min-height: 52px;
   }
 }
+
+/* 2.0: 3 levels */
+.memory__pips {
+  position: absolute;
+  top: calc(var(--safe-top) + 56px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  z-index: 7;
+  pointer-events: none;
+}
+.memory__pips i {
+  width: 18px;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.18);
+}
+.memory__pips i.is-now {
+  background: var(--gold-400);
+  box-shadow: 0 0 8px rgba(255, 211, 107, 0.7);
+}
+.memory__pips i.is-win {
+  background: var(--pine-400);
+}
+.memory__pips i.is-lose {
+  background: var(--berry-500);
+}
+.memory__pips i.is-draw {
+  background: var(--ice-300);
+}
+.memory__pill span {
+  white-space: nowrap;
+}
+.memory__level {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 74px);
+  transform: translateX(-50%);
+  z-index: 12;
+  width: min(92vw, 420px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 13px 16px 12px;
+  border-radius: 22px;
+  text-align: center;
+  background: rgba(10, 24, 46, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  animation: verdictIn 0.3s ease both;
+}
+.memory__level strong {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 400;
+  color: var(--gold-300);
+}
+.memory__level-rows {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ice-100);
+}
+.memory__level-rows b {
+  font-family: var(--font-num);
+  font-size: 19px;
+  color: var(--gold-300);
+}
+.memory__level-rows em {
+  font-style: normal;
+  font-family: var(--font-num);
+  font-size: 10px;
+  color: var(--ice-300);
+}
+.memory__level small {
+  font-size: 11.5px;
+  color: var(--ice-300);
+}
+.memory__recap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 5px 0 6px;
+}
+.memory__recap-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+}
+.memory__recap-row span {
+  min-width: 44px;
+  color: var(--ice-300);
+}
+.memory__recap-row b {
+  font-family: var(--font-num);
+  font-size: 14px;
+  color: var(--ice-50);
+}
+.memory__recap-row i {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 99px;
+}
+.memory__recap-row.is-win i {
+  color: #06301f;
+  background: var(--pine-400);
+}
+.memory__recap-row.is-lose i {
+  color: #3a0a0f;
+  background: var(--berry-400);
+}
+.memory__recap-row.is-draw i {
+  color: #10203c;
+  background: var(--ice-200);
+}

@@ -25,7 +25,7 @@ export function FrontCamera({ halfH = 3.6, fov = 30, center = [0, 0] as [number,
   return null;
 }
 
-/** Tilted stage camera used by the podium scenes (quiz / knowme / draw / board games). */
+/** Tilted stage camera used by the podium scenes (quiz / truth / draw / board games). */
 export function StageCamera({ halfH = 3.0, fov = 34, tilt = 4, back = 1.2 }: { halfH?: number; fov?: number; tilt?: number; back?: number }) {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const size = useThree((s) => s.size);

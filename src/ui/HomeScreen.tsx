@@ -62,7 +62,7 @@ export function HomeScreen({ profile, creating, error, onCreate, onJoinClick, on
               <span className="game-badge" style={{ background: game.gradient }} aria-hidden="true">
                 <GameIcon icon={game.icon} size={21} />
               </span>
-              <strong>{game.name}</strong>
+              <strong>{game.short ?? game.name}</strong>
             </div>
           ))}
         </div>

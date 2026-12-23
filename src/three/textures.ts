@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+﻿import * as THREE from 'three';
 
 const cache = new Map<string, THREE.Texture>();
 
@@ -366,12 +366,10 @@ export function reindeerTexture(): THREE.Texture {
 }
 
 /** 7×6 snowy cabinet playfield for the connect-four mini game (draw holes bottom-up). */
-export function connectBoardTexture(): THREE.Texture {
-  const cols = 7;
-  const rows = 6;
-  const W = 640;
-  const H = 548;
-  const key = 'connectboard';
+export function connectBoardTexture(cols = 7, rows = 6): THREE.Texture {
+  const W = Math.round(cols * 91.4);
+  const H = Math.round(rows * 91.4);
+  const key = `connectboard-${cols}x${rows}`;
   return make(key, W, H, (ctx) => {
     const bg = ctx.createLinearGradient(0, 0, 0, H);
     bg.addColorStop(0, '#1c3f78');

@@ -4,7 +4,12 @@ import type { RoomClient } from '../../net/room';
 
 export const ARENA = { halfW: 4.4, halfD: 6.2 };
 export const PLAYER_R = 0.42;
-export const OBSTACLES: Array<{ x: number; z: number; r: number }> = [
+export interface Obstacle {
+  x: number;
+  z: number;
+  r: number;
+}
+export const OBSTACLES: Obstacle[] = [
   { x: 0, z: 0.2, r: 1.55 },
   { x: -2.9, z: 3.0, r: 0.95 },
   { x: 2.9, z: -2.6, r: 0.95 },
@@ -35,13 +40,16 @@ export const POWERUP_SPOTS: Array<{ x: number; z: number }> = [
   { x: 3.25, z: -0.2 },
 ];
 export const STATE_INTERVAL_MS = 66;
+export const SNOWBALL_ROUNDS = 3;
+export const SNOWBALL_WINS_NEEDED = 2;
+export const ROUND_END_MS = 2900;
 
 export interface Pickup {
   id: number;
   t: number;
   x: number;
   z: number;
-  type: 'heart' | 'giant';
+  type: 'heart' | 'giant' | 'shield';
   collectedBy: string | null;
 }
 
@@ -67,16 +75,26 @@ export interface FxItem {
   color?: string;
 }
 
-export type SnowballResult = { winner: 'me' | 'opp' | 'draw'; reason: 'ko' | 'time' };
+export type SnowballResult = { winner: 'me' | 'opp' | 'draw'; reason: 'ko' | 'time' | 'match' };
 
 export interface SnowballHudState {
-  phase: 'countdown' | 'playing' | 'over';
+  phase: 'countdown' | 'playing' | 'roundEnd' | 'over';
   countdownLabel: string;
   timeText: string;
   meHp: number;
   oppHp: number;
   giantShots: number;
+  shield: boolean;
+  oppShield: boolean;
   pickups: Pickup[];
+  obstacles: Obstacle[];
+  roundIndex: number;
+  totalRounds: number;
+  winsNeeded: number;
+  myRoundWins: number;
+  oppRoundWins: number;
+  roundResult: SnowballResult | null;
+  roundEndLeftMs: number;
   result: SnowballResult | null;
   hits: number;
   throws: number;
@@ -96,13 +114,47 @@ export function isMoveKey(code: string): boolean {
   return FIREWORKS_KEYS.includes(code);
 }
 
+/** Random obstacle layout for each round: one big center tree + 2–3 smaller gifts, never blocking spawns. */
+export function buildObstacles(seed: number, roundIndex: number): Obstacle[] {
+  const rng = mulberry32((seed ^ (0x0b57ac1e + roundIndex * 0x9e3779b9)) >>> 0);
+  const out: Obstacle[] = [{ x: (rng() * 2 - 1) * 0.9, z: (rng() * 2 - 1) * 0.9, r: 1.45 + rng() * 0.25 }];
+  const extra = 2 + Math.floor(rng() * 2);
+  let guard = 0;
+  while (out.length < 1 + extra && guard < 80) {
+    guard += 1;
+    const x = (rng() * 2 - 1) * (ARENA.halfW - 1.15);
+    const z = (rng() * 2 - 1) * (ARENA.halfD - 1.35);
+    const r = 0.82 + rng() * 0.28;
+    if (Math.hypot(x - SPAWN_POINTS.host.x, z - SPAWN_POINTS.host.z) < 2.7) continue;
+    if (Math.hypot(x - SPAWN_POINTS.guest.x, z - SPAWN_POINTS.guest.z) < 2.7) continue;
+    if (out.some((o) => Math.hypot(x - o.x, z - o.z) < o.r + r + 1.25)) continue;
+    out.push({ x, z, r });
+  }
+  return out;
+}
+
+function buildPickups(seed: number, roundIndex: number): Pickup[] {
+  const rng = mulberry32((seed ^ 0x51ed270b ^ (roundIndex * 0x9e3779b9)) >>> 0);
+  const list: Pickup[] = [];
+  for (let k = 0; k < 12; k += 1) {
+    const spot = POWERUP_SPOTS[Math.floor(rng() * POWERUP_SPOTS.length)];
+    const roll = rng();
+    const type: Pickup['type'] = roll < 0.36 ? 'heart' : roll < 0.66 ? 'giant' : 'shield';
+    list.push({ id: k, t: POWERUP_FIRST_MS + k * POWERUP_EVERY_MS, x: spot.x, z: spot.z, type, collectedBy: null });
+  }
+  return list;
+}
+
 export class SnowballEngine {
   readonly round: number;
   readonly seed: number;
   readonly meId: string;
   readonly oppId: string;
   readonly side: 'host' | 'guest';
-  phase: 'countdown' | 'playing' | 'over' = 'countdown';
+  readonly totalRounds = SNOWBALL_ROUNDS;
+  readonly winsNeeded = SNOWBALL_WINS_NEEDED;
+  phase: 'countdown' | 'playing' | 'roundEnd' | 'over' = 'countdown';
+  roundIndex = 0;
   countdownStart = 0;
   goAt = 0;
   elapsedMs = 0;
@@ -116,6 +168,8 @@ export class SnowballEngine {
   meHp = MAX_HP;
   oppHp = MAX_HP;
   giantShots = 0;
+  shield = false;
+  oppShield = false;
   invulnUntil = 0;
   hitAt = 0;
   throwAt = 0;
@@ -123,12 +177,17 @@ export class SnowballEngine {
   oppThrowAt = 0;
   oppGiant = 0;
   shake = 0;
+  roundResult: SnowballResult | null = null;
   result: SnowballResult | null = null;
+  myRoundWins = 0;
+  oppRoundWins = 0;
+  roundEndAt = 0;
   overAt = 0;
   hits = 0;
   throws = 0;
   balls: Ball[] = [];
   pickups: Pickup[] = [];
+  obstacles: Obstacle[] = [];
   fxQueue: FxItem[] = [];
   toast: { id: number; text: string } | null = null;
 
@@ -154,8 +213,21 @@ export class SnowballEngine {
     this.oppId = oppId;
     this.cb = cb;
     this.clientRef = client;
-    const mySpawn = SPAWN_POINTS[side];
-    const oppSpawn = SPAWN_POINTS[side === 'host' ? 'guest' : 'host'];
+    this.startRound(0);
+    this.unsub = client.on('game', (msg) => {
+      if (this.disposed || msg.game !== 'snowball') return;
+      if (msg.data.r !== this.round) return;
+      this.handleMessage(msg.kind, msg.data, msg.from);
+    });
+  }
+
+  /** Reset everything for a fresh round (positions, HP, pickups, random obstacles). */
+  private startRound(index: number): void {
+    this.roundIndex = index;
+    this.obstacles = buildObstacles(this.seed, index);
+    this.pickups = buildPickups(this.seed, index);
+    const mySpawn = SPAWN_POINTS[this.side];
+    const oppSpawn = SPAWN_POINTS[this.side === 'host' ? 'guest' : 'host'];
     this.mePos = { ...mySpawn };
     this.oppPos = { ...oppSpawn };
     this.oppTarget = { ...oppSpawn };
@@ -164,19 +236,34 @@ export class SnowballEngine {
     this.meFacing.x /= fl;
     this.meFacing.z /= fl;
     this.oppFacing = { x: -this.meFacing.x, z: -this.meFacing.z };
-
-    const rng = mulberry32((seed ^ 0x51ed270b) >>> 0);
-    for (let k = 0; k < 12; k += 1) {
-      const spot = POWERUP_SPOTS[Math.floor(rng() * POWERUP_SPOTS.length)];
-      const type: Pickup['type'] = rng() < 0.5 ? 'heart' : 'giant';
-      this.pickups.push({ id: k, t: POWERUP_FIRST_MS + k * POWERUP_EVERY_MS, x: spot.x, z: spot.z, type, collectedBy: null });
-    }
-
-    this.unsub = client.on('game', (msg) => {
-      if (this.disposed || msg.game !== 'snowball') return;
-      if (msg.data.r !== this.round) return;
-      this.handleMessage(msg.kind, msg.data, msg.from);
-    });
+    this.meHp = MAX_HP;
+    this.oppHp = MAX_HP;
+    this.giantShots = 0;
+    this.oppGiant = 0;
+    this.shield = false;
+    this.oppShield = false;
+    this.invulnUntil = 0;
+    this.hitAt = 0;
+    this.throwAt = 0;
+    this.oppHitAt = 0;
+    this.oppThrowAt = 0;
+    this.shake = 0;
+    this.balls = [];
+    this.fxQueue = [];
+    this.elapsedMs = 0;
+    this.goAt = 0;
+    this.countdownStart = 0;
+    this.lastBeep = -1;
+    this.lastTimerSec = -1;
+    this.lastStateSent = 0;
+    this.nextThrowAt = 0;
+    this.pendingThrow = false;
+    this.kb = { x: 0, z: 0, t: 0 };
+    this.roundResult = null;
+    this.roundEndAt = 0;
+    this.toast = null;
+    this.phase = 'countdown';
+    this.cb.hud();
   }
 
   dispose(): void {
@@ -187,8 +274,7 @@ export class SnowballEngine {
   /* ─────────────── helpers ─────────────── */
 
   private send(kind: string, data: Record<string, unknown>): void {
-    // `client` is captured via the event bus; stored on the instance when attached
-    this.clientRef?.sendGame('snowball', kind, { ...data, r: this.round });
+    this.clientRef?.sendGame('snowball', kind, { ...data, r: this.round, rd: this.roundIndex });
   }
 
   clientRef: RoomClient | null = null;
@@ -207,7 +293,7 @@ export class SnowballEngine {
         this.toast = null;
         this.cb.hud();
       }
-    }, 1300);
+    }, 1400);
     this.cb.hud();
   }
 
@@ -220,6 +306,11 @@ export class SnowballEngine {
   step(rawDt: number, nowMs = this.now()): void {
     if (this.disposed) return;
     const dt = Math.min(0.05, rawDt);
+    if (this.phase === 'roundEnd') {
+      if (nowMs >= this.roundEndAt) this.startRound(this.roundIndex + 1);
+      return;
+    }
+    if (this.phase === 'over') return;
     if (this.phase === 'countdown') {
       if (this.countdownStart === 0) {
         this.countdownStart = nowMs;
@@ -240,7 +331,6 @@ export class SnowballEngine {
       }
       return;
     }
-    if (this.phase !== 'playing') return;
 
     this.elapsedMs = nowMs - this.goAt;
     const sec = Math.floor(this.elapsedMs / 1000);
@@ -272,7 +362,7 @@ export class SnowballEngine {
     }
     nx = clamp(nx, -ARENA.halfW + PLAYER_R, ARENA.halfW - PLAYER_R);
     nz = clamp(nz, -ARENA.halfD + PLAYER_R, ARENA.halfD - PLAYER_R);
-    for (const ob of OBSTACLES) {
+    for (const ob of this.obstacles) {
       const dx = nx - ob.x;
       const dz = nz - ob.z;
       const dist = Math.hypot(dx, dz);
@@ -315,7 +405,7 @@ export class SnowballEngine {
         dead = true;
         this.fxQueue.push({ kind: 'poof', x: ball.x, z: ball.z, t: nowMs });
       } else if (ball.from === this.meId) {
-        for (const ob of OBSTACLES) {
+        for (const ob of this.obstacles) {
           if (Math.hypot(ball.x - ob.x, ball.z - ob.z) < ob.r + ball.radius * 0.4) {
             dead = true;
             this.fxQueue.push({ kind: 'poof', x: ball.x, z: ball.z, t: nowMs });
@@ -325,9 +415,6 @@ export class SnowballEngine {
       } else if (nowMs > this.invulnUntil && Math.hypot(ball.x - this.mePos.x, ball.z - this.mePos.z) < HIT_RADIUS + ball.radius * 0.45) {
         dead = true;
         this.applyHit(ball, nowMs);
-        if (this.phase !== 'playing') {
-          // keep simulating the remaining balls below (none matter now)
-        }
       }
       if (!dead) remaining.push(ball);
     }
@@ -351,7 +438,7 @@ export class SnowballEngine {
     // ── timeout
     if (this.elapsedMs >= ROUND_MS) {
       const winner: SnowballResult['winner'] = this.meHp > this.oppHp ? 'me' : this.meHp < this.oppHp ? 'opp' : 'draw';
-      this.finish(winner, 'time', false, nowMs);
+      this.finishRound(winner, 'time', false, nowMs);
     }
 
     // ── state broadcast
@@ -364,6 +451,7 @@ export class SnowballEngine {
         fz: Math.round(this.meFacing.z * 50) / 50,
         hp: this.meHp,
         mv: this.meMoving ? 1 : 0,
+        sh: this.shield ? 1 : 0,
       });
     }
   }
@@ -379,7 +467,7 @@ export class SnowballEngine {
     const d = Math.hypot(dx, dz) || 1;
     const dirX = dx / d;
     const dirZ = dz / d;
-    const id = `${this.meId.slice(0, 5)}-${this.round}-${(this.ballSeq += 1)}`;
+    const id = `${this.meId.slice(0, 5)}-${this.round}-${this.roundIndex}-${(this.ballSeq += 1)}`;
     const originX = this.mePos.x + dirX * 0.6;
     const originZ = this.mePos.z + dirZ * 0.6;
     this.meFacing.x = dirX;
@@ -405,11 +493,23 @@ export class SnowballEngine {
   }
 
   private applyHit(ball: Ball, nowMs: number): void {
+    const len = Math.hypot(ball.dx, ball.dz) || 1;
+    if (this.shield) {
+      this.shield = false;
+      this.invulnUntil = nowMs + INVULN_MS;
+      this.hitAt = nowMs;
+      this.shake = Math.min(1, 0.6);
+      this.kb = { x: (ball.dx / len) * 3.6, z: (ball.dz / len) * 3.6, t: 0.2 };
+      this.send('shieldbreak', {});
+      this.fxQueue.push({ kind: 'hit', x: this.mePos.x, z: this.mePos.z, t: nowMs, color: '#7fd0ff' });
+      this.cb.sfx('pickup');
+      this.setToast('🛡 护盾挡下了这一击！');
+      return;
+    }
     this.meHp = Math.max(0, this.meHp - ball.dmg);
     this.invulnUntil = nowMs + INVULN_MS;
     this.hitAt = nowMs;
     this.shake = Math.min(1, 0.7 + ball.dmg * 0.2);
-    const len = Math.hypot(ball.dx, ball.dz) || 1;
     this.kb = { x: (ball.dx / len) * (ball.giant ? 6 : 4.2), z: (ball.dz / len) * (ball.giant ? 6 : 4.2), t: 0.24 };
     this.send('hit', { id: ball.id, hp: this.meHp, dmg: ball.dmg });
     this.fxQueue.push({ kind: 'hit', x: this.mePos.x, z: this.mePos.z, t: nowMs, color: ball.giant ? '#ffe08a' : '#ffffff' });
@@ -417,7 +517,7 @@ export class SnowballEngine {
     this.cb.sfx('hurt');
     this.setToast(ball.dmg > 1 ? '-2 ❤ 被巨型雪球砸中了！' : '-1 ❤ 被雪球砸中了！');
     if (this.meHp <= 0) {
-      this.finish('opp', 'ko', true, nowMs);
+      this.finishRound('opp', 'ko', true, nowMs);
     }
   }
 
@@ -427,38 +527,56 @@ export class SnowballEngine {
       this.fxQueue.push({ kind: 'pickup', x, z, t: nowMs, color: '#ff7a9a' });
       this.cb.sfx('pickup');
       this.setToast('+1 ❤ 捡到一颗爱心');
-    } else {
+    } else if (type === 'giant') {
       this.giantShots = Math.min(5, this.giantShots + 3);
       this.fxQueue.push({ kind: 'pickup', x, z, t: nowMs, color: '#ffe08a' });
       this.cb.sfx('power');
       this.setToast('巨型雪球 ×3 已装备！');
+    } else {
+      this.shield = true;
+      this.fxQueue.push({ kind: 'pickup', x, z, t: nowMs, color: '#7fd0ff' });
+      this.cb.sfx('power');
+      this.setToast('🛡 护盾已装备，可挡下一次伤害！');
     }
     this.cb.hud();
   }
 
-  private finish(winner: SnowballResult['winner'], reason: SnowballResult['reason'], announceKo: boolean, nowMs: number): void {
+  private finishRound(winner: SnowballResult['winner'], reason: SnowballResult['reason'], announceKo: boolean, nowMs: number): void {
     if (this.phase !== 'playing') return;
-    this.phase = 'over';
-    this.result = { winner, reason };
-    this.overAt = nowMs + 1100;
+    this.roundResult = { winner, reason };
+    if (winner === 'me') this.myRoundWins += 1;
+    else if (winner === 'opp') this.oppRoundWins += 1;
     if (announceKo) this.send('ko', { loser: this.meId, reason });
     this.cb.sfx('ko');
     this.fxQueue.push({ kind: 'ko', x: this.mePos.x, z: this.mePos.z, t: nowMs });
+    const matchOver = this.myRoundWins >= this.winsNeeded || this.oppRoundWins >= this.winsNeeded || this.roundIndex + 1 >= this.totalRounds;
+    if (matchOver) {
+      const mw: SnowballResult['winner'] = this.myRoundWins > this.oppRoundWins ? 'me' : this.myRoundWins < this.oppRoundWins ? 'opp' : 'draw';
+      this.result = { winner: mw, reason: 'match' };
+      this.phase = 'over';
+      this.overAt = nowMs + 1100;
+      this.cb.sfx(mw === 'me' ? 'win' : mw === 'opp' ? 'lose' : 'ding');
+    } else {
+      this.phase = 'roundEnd';
+      this.roundEndAt = nowMs + ROUND_END_MS;
+      this.cb.sfx(winner === 'me' ? 'match' : winner === 'opp' ? 'mismatch' : 'ding');
+    }
     this.cb.hud();
   }
 
   private handleMessage(kind: string, d: Record<string, unknown>, from: string): void {
     if (from !== this.oppId || this.disposed) return;
+    if (Number(d.rd) !== this.roundIndex) return;
     const nowMs = this.now();
     switch (kind) {
       case 'state': {
+        if (this.phase !== 'playing' && this.phase !== 'countdown') return;
         const x = Number(d.x);
         const z = Number(d.z);
         if (Number.isFinite(x) && Number.isFinite(z)) {
           this.oppTarget.x = clamp(x, -ARENA.halfW, ARENA.halfW);
           this.oppTarget.z = clamp(z, -ARENA.halfD, ARENA.halfD);
         }
-        // snap if the gap is large (e.g. after a reconnect)
         if (Math.hypot(this.oppPos.x - this.oppTarget.x, this.oppPos.z - this.oppTarget.z) > 3.5) {
           this.oppPos.x = this.oppTarget.x;
           this.oppPos.z = this.oppTarget.z;
@@ -471,6 +589,7 @@ export class SnowballEngine {
           this.oppFacing.z = fz / fl;
         }
         this.oppMoving = d.mv === 1;
+        if (typeof d.sh === 'number') this.oppShield = d.sh === 1;
         break;
       }
       case 'throw': {
@@ -508,7 +627,7 @@ export class SnowballEngine {
         break;
       }
       case 'hit': {
-        // our snowball hit the opponent
+        if (this.phase !== 'playing') return;
         const id = String(d.id || '');
         const idx = this.balls.findIndex((b) => b.id === id);
         let hx = this.oppPos.x;
@@ -527,9 +646,17 @@ export class SnowballEngine {
         this.cb.hud();
         break;
       }
+      case 'shieldbreak': {
+        if (this.phase !== 'playing') return;
+        this.oppShield = false;
+        this.fxQueue.push({ kind: 'hit', x: this.oppPos.x, z: this.oppPos.z, t: nowMs, color: '#7fd0ff' });
+        this.cb.sfx('pickup');
+        this.cb.hud();
+        break;
+      }
       case 'ko': {
         if (this.phase === 'playing' && d.loser === this.oppId) {
-          this.finish('me', 'ko', false, nowMs);
+          this.finishRound('me', 'ko', false, nowMs);
         }
         break;
       }
@@ -538,8 +665,11 @@ export class SnowballEngine {
         const pk = this.pickups.find((p) => p.id === id);
         if (pk && !pk.collectedBy) {
           pk.collectedBy = String(d.by || from);
-          if (pk.collectedBy === this.oppId && pk.type === 'giant') this.oppGiant = Math.min(5, this.oppGiant + 3);
-          this.fxQueue.push({ kind: 'pickup', x: pk.x, z: pk.z, t: nowMs, color: pk.type === 'heart' ? '#ff7a9a' : '#ffe08a' });
+          if (pk.collectedBy === this.oppId) {
+            if (pk.type === 'giant') this.oppGiant = Math.min(5, this.oppGiant + 3);
+            if (pk.type === 'shield') this.oppShield = true;
+          }
+          this.fxQueue.push({ kind: 'pickup', x: pk.x, z: pk.z, t: nowMs, color: pk.type === 'heart' ? '#ff7a9a' : pk.type === 'shield' ? '#7fd0ff' : '#ffe08a' });
         }
         break;
       }
@@ -571,7 +701,17 @@ export class SnowballEngine {
       meHp: this.meHp,
       oppHp: this.oppHp,
       giantShots: this.giantShots,
+      shield: this.shield,
+      oppShield: this.oppShield,
       pickups: this.pickups,
+      obstacles: this.obstacles,
+      roundIndex: this.roundIndex,
+      totalRounds: this.totalRounds,
+      winsNeeded: this.winsNeeded,
+      myRoundWins: this.myRoundWins,
+      oppRoundWins: this.oppRoundWins,
+      roundResult: this.roundResult,
+      roundEndLeftMs: this.phase === 'roundEnd' ? Math.max(0, this.roundEndAt - nowMs) : 0,
       result: this.result,
       hits: this.hits,
       throws: this.throws,

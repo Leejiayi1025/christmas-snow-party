@@ -8,7 +8,7 @@ import { accountProfile, loadSession, logoutAccount } from './lib/auth';
 import { ACCOUNTS, type AccountId } from './data/accounts';
 import { RoomClient, normalizeCode, type ConnState, type TransportKind } from './net/room';
 import type { GameId } from './data/content';
-// 3D 场景、8 款游戏、二维码 / 玩法 / 音乐盒都按需加载，首屏只下载登录和首页需要的代码
+// 3D 场景、14 款游戏、二维码 / 玩法 / 音乐盒都按需加载，首屏只下载登录和首页需要的代码
 const LobbyScene = lazy(() => import('./three/LobbyScene').then((m) => ({ default: m.LobbyScene })));
 const GameScreen = lazy(() => import('./ui/GameScreen').then((m) => ({ default: m.GameScreen })));
 const QrSheet = lazy(() => import('./ui/InfoSheets').then((m) => ({ default: m.QrSheet })));

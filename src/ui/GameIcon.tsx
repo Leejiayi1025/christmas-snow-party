@@ -88,14 +88,107 @@ export function GameIcon({ icon, size = 56 }: { icon: GameIconKey; size?: number
       </svg>
     );
   }
-  if (icon === 'knowme') {
+  if (icon === 'truth') {
     return (
       <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
         <path d="M8 16c0-4 3.2-7 7.2-7h20.6c4 0 7.2 3 7.2 7v13c0 4-3.2 7-7.2 7H25l-8.6 7.4.8-7.4H15.2c-4 0-7.2-3-7.2-7V16z" fill="#ffe08a" />
-        <path d="M27 25.4c0-3.4 2.4-5.8 6.2-5.8 3.6 0 6 2.2 6 5.2 0 2.4-1.2 3.8-3.2 4.8-1.4.8-1.8 1.3-1.8 2.4v.8h-3.8v-1c0-2.3.9-3.6 2.9-4.7 1.5-.8 2.1-1.4 2.1-2.3 0-1-.9-1.7-2.2-1.7-1.4 0-2.4.8-2.4 2.3H27zM30.7 37.4h4v-3.6h-4v3.6z" fill="#7a3e00" />
+        <path d="M23 24c2.6-3.8 7.6-2.2 7.6 2 0 4-4.8 6.4-7.6 9-2.8-2.6-7.6-5-7.6-9 0-4.2 5-5.8 7.6-2z" fill="#e11d48" />
         <path d="M30 50c0-3.6 2.8-6.4 6.4-6.4h15.2c3.6 0 6.4 2.8 6.4 6.4v8.6c0 3.6-2.8 6.4-6.4 6.4h-1.4l.8 5.6-7.4-5.6h-7.2c-3.6 0-6.4-2.8-6.4-6.4V50z" fill="#fff6ea" />
-        <path d="M46 51.4v10.4M46 67v.6" stroke="#2b4a8f" strokeWidth="4.6" strokeLinecap="round" />
+        <path d="M46 51.4v10.4M46 67v.6" stroke="#e11d48" strokeWidth="4.6" strokeLinecap="round" />
         <path d="M55 8c.5 2.4 1.2 3.1 3.6 3.6-2.4.5-3.1 1.2-3.6 3.6-.5-2.4-1.2-3.1-3.6-3.6 2.4-.5 3.1-1.2 3.6-3.6z" fill="#ffffff" opacity="0.9" />
+      </svg>
+    );
+  }
+  if (icon === 'riddle') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M32 4v6" stroke="#ffd36b" strokeWidth="3" strokeLinecap="round" />
+        <rect x="20" y="10" width="24" height="7" rx="3" fill="#ffd36b" />
+        <ellipse cx="32" cy="31" rx="19" ry="17" fill="#e8453c" />
+        <ellipse cx="32" cy="31" rx="12" ry="17" fill="#ff6b5e" opacity="0.55" />
+        <rect x="20" y="44" width="24" height="7" rx="3" fill="#ffd36b" />
+        <path d="M32 51v8M28 59v3M36 59v3" stroke="#ffd36b" strokeWidth="3" strokeLinecap="round" />
+        <path d="M27 26c0-3 2.2-5 5-5s5 2 5 4.6c0 2-1 3.2-2.8 4.1-1.2.7-1.6 1.1-1.6 2.1v.7h-3.2v-.9c0-2 .8-3.1 2.5-4 1.3-.7 1.8-1.2 1.8-2 0-.9-.8-1.5-1.9-1.5-1.2 0-2 .7-2 1.9H27zM30.2 36.4h3.4v-3.2h-3.4v3.2z" fill="#fff6ea" />
+        <path d="M54 12c.5 2.3 1.2 3 3.5 3.5-2.3.5-3 1.2-3.5 3.5-.5-2.3-1.2-3-3.5-3.5 2.3-.5 3-1.2 3.5-3.5z" fill="#ffe08a" />
+      </svg>
+    );
+  }
+  if (icon === 'reflex') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="25" fill="#0f766e" />
+        <circle cx="32" cy="32" r="25" fill="none" stroke="#6ee7b7" strokeWidth="2.5" opacity="0.7" />
+        <path d="M10 38c8-10 14-10 22-2s14 8 22-2" stroke="#6ee7b7" strokeWidth="3.5" strokeLinecap="round" fill="none" opacity="0.75" />
+        <path d="M10 26c8-8 14-8 22-1s14 7 22-1" stroke="#a7f3d0" strokeWidth="2.5" strokeLinecap="round" fill="none" opacity="0.55" />
+        <path d="M35 10L19 35h11l-3 19 18-27H34l1-17z" fill="#ffe08a" stroke="#b45309" strokeWidth="1.6" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (icon === 'fling') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="46" cy="20" r="13" fill="#fff6ea" />
+        <circle cx="46" cy="20" r="9" fill="#ff6b5e" />
+        <circle cx="46" cy="20" r="5" fill="#fff6ea" />
+        <circle cx="46" cy="20" r="2" fill="#e8453c" />
+        <path d="M14 52V30c0-4 3-6 5-3l4 6" stroke="#a8653a" strokeWidth="5" strokeLinecap="round" fill="none" />
+        <path d="M14 52V30c0-4-3-6-5-3l-2 5" stroke="#a8653a" strokeWidth="5" strokeLinecap="round" fill="none" />
+        <circle cx="24" cy="36" r="8" fill="#f4f9ff" stroke="#bfe0ff" strokeWidth="2" />
+        <path d="M30 32c6-6 10-8 14-9" stroke="#ffffff" strokeWidth="2.6" strokeLinecap="round" strokeDasharray="2 5" fill="none" opacity="0.85" />
+        <path d="M8 58h48" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" opacity="0.55" />
+      </svg>
+    );
+  }
+  if (icon === 'maze') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="7" y="7" width="50" height="50" rx="10" fill="#16345f" />
+        <path d="M15 15h20v10H25v10h14V25h10v24H39V39H25v10H15V39h10V25H15z" fill="#dbeafe" opacity="0.92" />
+        <path d="M15 15h20v10H25v10h14V25h10" stroke="#60a5fa" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        <circle cx="18" cy="18" r="3.4" fill="#ffd36b" />
+        <path d="M46 12v12l7-3-7-3" fill="#e8453c" stroke="#e8453c" strokeWidth="2" strokeLinejoin="round" />
+        <path d="M54 8c.5 2.2 1.1 2.8 3.3 3.3-2.2.5-2.8 1.1-3.3 3.3-.5-2.2-1.1-2.8-3.3-3.3 2.2-.5 2.8-1.1 3.3-3.3z" fill="#ffffff" opacity="0.9" />
+      </svg>
+    );
+  }
+  if (icon === 'mind') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="8" y="8" width="48" height="48" rx="11" fill="#2e1065" />
+        {[0, 1, 2].map((r) =>
+          [0, 1, 2].map((c) => {
+            const lit = (r === 0 && c === 1) || (r === 1 && c === 0) || (r === 1 && c === 2) || (r === 2 && c === 1);
+            return (
+              <rect
+                key={`${r}-${c}`}
+                x={13 + c * 13.5}
+                y={13 + r * 13.5}
+                width="11"
+                height="11"
+                rx="3"
+                fill={lit ? '#c4b5fd' : '#4c1d95'}
+                stroke={lit ? '#ffffff' : '#6d28d9'}
+                strokeWidth="1.4"
+              />
+            );
+          }),
+        )}
+        <path d="M54 6c.5 2.4 1.2 3.1 3.6 3.6-2.4.5-3.1 1.2-3.6 3.6-.5-2.4-1.2-3.1-3.6-3.6 2.4-.5 3.1-1.2 3.6-3.6z" fill="#ffe08a" />
+      </svg>
+    );
+  }
+  if (icon === 'math') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="10" y="6" width="44" height="52" rx="10" fill="#fff6ea" />
+        <rect x="15" y="11" width="34" height="14" rx="5" fill="#0c4a6e" />
+        <text x="32" y="22" textAnchor="middle" fontSize="11" fontWeight="800" fill="#7dd3fc" fontFamily="Arial, sans-serif">1+2</text>
+        {[0, 1, 2].map((r) =>
+          [0, 1, 2].map((c) => (
+            <rect key={`${r}-${c}`} x={15 + c * 12} y={29 + r * 9.5} width="9.5" height="7.5" rx="2.4" fill={c === 2 ? '#38bdf8' : '#bae6fd'} />
+          )),
+        )}
+        <path d="M52 8c.5 2.3 1.2 3 3.5 3.5-2.3.5-3 1.2-3.5 3.5-.5-2.3-1.2-3-3.5-3.5 2.3-.5 3-1.2 3.5-3.5z" fill="#ffe08a" />
       </svg>
     );
   }

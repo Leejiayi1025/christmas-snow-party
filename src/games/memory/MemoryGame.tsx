@@ -13,7 +13,7 @@ import { Avatar } from '../../ui/Avatar';
 import { BackIcon, RefreshIcon } from '../../ui/icons';
 import type { GameProps } from '../types';
 import {
-  MEMORY_GRID,
+  MEMORY_LEVELS,
   MemoryEngine,
   type MemoryCard,
   type MemoryCardState,
@@ -26,6 +26,8 @@ const STEP = 1.14;
 
 function Card3D({
   index,
+  x,
+  y,
   face,
   state,
   owner,
@@ -33,6 +35,8 @@ function Card3D({
   matchedAt,
 }: {
   index: number;
+  x: number;
+  y: number;
   face: MemoryCard;
   state: MemoryCardState;
   owner: MemoryColor | null;
@@ -43,10 +47,6 @@ function Card3D({
   const faceTex = useMemo(() => cardFaceTexture(face.emoji, face.accent), [face.emoji, face.accent]);
   const backTex = useMemo(() => cardBackTexture(), []);
   const glowTex = useMemo(() => glowTexture(), []);
-  const col = index % MEMORY_GRID;
-  const row = Math.floor(index / MEMORY_GRID);
-  const x = (col - 1.5) * STEP;
-  const y = (1.5 - row) * STEP;
 
   useFrame(({ clock }, dt) => {
     const g = ref.current;
@@ -118,6 +118,9 @@ function MemoryStage({
   oppVariant,
   halfH,
   camCenterY,
+  level,
+  cols,
+  rows,
   cards,
   state,
   owner,
@@ -129,6 +132,9 @@ function MemoryStage({
   oppVariant: MascotVariant;
   halfH: number;
   camCenterY: number;
+  level: number;
+  cols: number;
+  rows: number;
   cards: MemoryCard[];
   state: MemoryCardState[];
   owner: Array<MemoryColor | null>;
@@ -180,9 +186,23 @@ function MemoryStage({
       <GiftBox position={[-2.4, -4.02, 0.6]} size={0.45} color="#e8453c" ribbon="#ffd36b" rotation={0.3} />
       <GiftBox position={[2.4, -4.02, 0.6]} size={0.42} color="#27d18b" ribbon="#fff6ea" rotation={-0.35} />
 
-      {cards.map((face, i) => (
-        <Card3D key={i} index={i} face={face} state={state[i]} owner={owner[i]} at={flipAt[i] ?? 0} matchedAt={matchedAt[i] ?? 0} />
-      ))}
+      {cards.map((face, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        return (
+          <Card3D
+            key={`${level}-${i}`}
+            index={i}
+            x={(col - (cols - 1) / 2) * STEP}
+            y={((rows - 1) / 2 - row) * STEP}
+            face={face}
+            state={state[i]}
+            owner={owner[i]}
+            at={flipAt[i] ?? 0}
+            matchedAt={matchedAt[i] ?? 0}
+          />
+        );
+      })}
 
       <group position={[-1.55, -4.02, 0.35]} rotation={[0, 0.22, 0]}>
         <Mascot variant={myVariant} animRef={myAnim} scale={0.6} />
@@ -205,29 +225,42 @@ interface FloatItem {
 }
 
 function resultCopy(hud: MemoryHudState, oppName: string): { badge: string; title: string; desc: string; fun: string } {
-  const mine = hud.scores[hud.myColor];
-  const theirs = hud.scores[hud.oppColor];
+  const mine = hud.totalScores[hud.myColor];
+  const theirs = hud.totalScores[hud.oppColor];
+  const levels = hud.totalLevels;
+  const best = (() => {
+    let bestLv = 0;
+    let bestDiff = -99;
+    hud.levelResults.forEach((r, i) => {
+      const diff = r[hud.myColor] - r[hud.oppColor];
+      if (Math.abs(diff) > Math.abs(bestDiff)) {
+        bestDiff = diff;
+        bestLv = i;
+      }
+    });
+    return { lv: bestLv + 1, diff: bestDiff };
+  })();
   if (hud.result === 'draw') {
     return {
       badge: '🤝',
-      title: '平局！默契分半',
-      desc: `${mine} 比 ${theirs}，${hud.totalPairs} 对卡牌一人一半，连记忆力都这么同步。`,
-      fun: `本局一共翻了 ${hud.turns} 次牌，每一张都算数。`,
+      title: '平局！记忆力不相上下',
+      desc: `三关总比分 ${mine} 比 ${theirs}，${levels} 关卡牌一对一半，连记性都这么同步。`,
+      fun: '三关一共 30 对卡牌，能从 4×4 一路记到 4×6 已经很厉害了！',
     };
   }
   if (hud.result === 'win') {
     return {
       badge: '🏆',
-      title: '记忆力王者！',
-      desc: `你配对了 ${mine} 对，${oppName} 配对了 ${theirs} 对，卡牌位置全在你脑子里。`,
-      fun: hud.turns <= 11 ? '几乎没翻错过，这记忆力有点厉害。' : '稳扎稳打，越翻越顺手！',
+      title: '三关记忆王者！',
+      desc: `你三关总共配对 ${mine} 对，${oppName} 配对 ${theirs} 对，从 4×4 记到 4×6 全程在线。`,
+      fun: best.diff > 0 ? `第 ${best.lv} 关你打出 +${best.diff} 的优势，是整场的关键！` : '稳扎稳打，越到后面记得越牢！',
     };
   }
   return {
     badge: '❄️',
-    title: '差一点点～',
-    desc: `${oppName} 配对了 ${theirs} 对，你配对了 ${mine} 对，下一局多记两张就赢回来！`,
-    fun: '小提示：先翻还没出现过的卡，更容易记住位置。',
+    title: '差一点点就翻盘',
+    desc: `${oppName} 三关总共配对 ${theirs} 对，你配对 ${mine} 对，下一局多用「位置故事法」记牌！`,
+    fun: best.diff < 0 && Math.abs(best.diff) >= 3 ? `第 ${best.lv} 关被拉开了 ${Math.abs(best.diff)} 对，下一局先把那一关守好。` : '小提示：先翻还没出现过的卡，更容易记住位置。',
   };
 }
 
@@ -293,8 +326,8 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
     floatTimers.current.push(timer);
     const L = layoutRef.current;
     if (L.step > 0) {
-      const col = index % MEMORY_GRID;
-      const row = Math.floor(index / MEMORY_GRID);
+      const col = index % engine.cols;
+      const row = Math.floor(index / engine.cols);
       burstConfetti({ x: L.left + (col + 0.5) * L.step, y: L.top + (row + 0.5) * L.step, count: 16, power: 320, spread: Math.PI * 1.6 });
     }
   };
@@ -318,19 +351,24 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
   }, [hud.overVisible, hud.result]);
 
   const aspect = vp.w / Math.max(1, vp.h);
-  const halfH = Math.max(4.3, 2.44 / Math.max(0.4, aspect));
-  const centerFrac = aspect < 0.8 ? 0.45 : 0.42;
+  const halfW = (hud.cols * STEP) / 2;
+  const halfHgt = (hud.rows * STEP) / 2;
+  const halfH = Math.max(4.3, (halfW + 0.8) / Math.max(0.4, aspect), halfHgt + 2.1);
+  const centerFrac = aspect < 0.8 ? 0.43 : 0.42;
   const camCenterY = (centerFrac - 0.5) * 2 * halfH;
   const stepPx = (vp.h * STEP) / (2 * halfH);
-  const gridSize = 4 * stepPx;
-  const gridLeft = vp.w / 2 - gridSize / 2;
-  const gridTop = centerFrac * vp.h - gridSize / 2;
+  const gridW = hud.cols * stepPx;
+  const gridH = hud.rows * stepPx;
+  const gridLeft = vp.w / 2 - gridW / 2;
+  const gridTop = centerFrac * vp.h - gridH / 2;
   layoutRef.current = { left: gridLeft, top: gridTop, step: stepPx };
+  const revealResult = hud.phase === 'reveal' ? hud.levelResults[hud.levelResults.length - 1] : null;
+  const nextMeta = MEMORY_LEVELS[Math.min(MEMORY_LEVELS.length - 1, hud.level + 1)];
 
   const myVariant: MascotVariant = isHost ? 'host' : 'guest';
   const oppVariant: MascotVariant = isHost ? 'guest' : 'host';
   const copy = resultCopy(hud, opp?.name ?? 'TA');
-  const cheerKey = hud.matched + (showOverlay && hud.result === 'win' ? 100 : 0);
+  const cheerKey = hud.matched + hud.level * 100 + (showOverlay && hud.result === 'win' ? 1000 : 0);
 
   return (
     <div className="memory">
@@ -348,6 +386,9 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
             oppVariant={oppVariant}
             halfH={halfH}
             camCenterY={camCenterY}
+            level={hud.level}
+            cols={hud.cols}
+            rows={hud.rows}
             cards={hud.cards}
             state={hud.state}
             owner={hud.owner}
@@ -360,13 +401,13 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
 
       <div
         className="memory__cards"
-        style={{ left: gridLeft, top: gridTop, width: gridSize, height: gridSize }}
+        style={{ left: gridLeft, top: gridTop, width: gridW, height: gridH, gridTemplateColumns: `repeat(${hud.cols}, 1fr)`, gridTemplateRows: `repeat(${hud.rows}, 1fr)` }}
         role="group"
-        aria-label="4 × 4 圣诞卡牌"
+        aria-label={`${hud.cols} × ${hud.rows} 圣诞卡牌`}
       >
         {hud.state.map((st, i) => {
-          const row = Math.floor(i / MEMORY_GRID);
-          const col = i % MEMORY_GRID;
+          const row = Math.floor(i / hud.cols);
+          const col = i % hud.cols;
           const label = st === 'matched' ? '已配对' : st === 'up' ? '已翻开' : `第 ${row + 1} 行第 ${col + 1} 张`;
           return (
             <button
@@ -395,24 +436,34 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
           <button type="button" className="icon-btn" onClick={() => (showOverlay ? onExit() : setConfirmExit(true))} aria-label="退出本局">
             <BackIcon size={20} />
           </button>
-          <div className="memory__pill glass" aria-label={`已配对 ${hud.matched} / ${hud.totalPairs} 对`}>
-            <span>配对</span>
-            <strong key={hud.matched}>
+          <div className="memory__pill glass" aria-label={`第 ${hud.level + 1} 关，共 ${hud.totalLevels} 关，本关已配对 ${hud.matched} / ${hud.totalPairs} 对`}>
+            <span>
+              第 {hud.level + 1}/{hud.totalLevels} 关
+            </span>
+            <strong key={`${hud.level}-${hud.matched}`}>
               {hud.matched}
               <small> / {hud.totalPairs}</small>
             </strong>
           </div>
-          <div className="memory__scores glass" aria-label="双方得分">
+          <div className="memory__scores glass" aria-label="三关累计得分">
             <span className="memory__score">
               <i className={`connect__disc connect__disc--${hud.myColor}`} aria-hidden="true" />
-              {hud.scores[hud.myColor]}
+              {hud.totalScores[hud.myColor]}
             </span>
             <em>:</em>
             <span className="memory__score">
               <i className={`connect__disc connect__disc--${hud.oppColor}`} aria-hidden="true" />
-              {hud.scores[hud.oppColor]}
+              {hud.totalScores[hud.oppColor]}
             </span>
           </div>
+        </div>
+
+        <div className="memory__pips" aria-hidden="true">
+          {Array.from({ length: hud.totalLevels }, (_, i) => {
+            const r = hud.levelResults[i];
+            const cls = r ? `is-${r[hud.myColor] > r[hud.oppColor] ? 'win' : r[hud.myColor] < r[hud.oppColor] ? 'lose' : 'draw'}` : i === hud.level && hud.phase !== 'over' ? 'is-now' : '';
+            return <i key={i} className={cls} />;
+          })}
         </div>
 
         <div className="memory__bottom">
@@ -425,10 +476,17 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
             {hud.phase === 'countdown' ? (
               <>
                 <span className="connect__disc connect__disc--r" aria-hidden="true" />
-                <span>准备开局 · 红方先翻</span>
+                <span>
+                  准备第 {hud.level + 1} 关 · {hud.levelTitle.replace(/^第 \d+ 关 · /, '')} · 红方先翻
+                </span>
+              </>
+            ) : hud.phase === 'reveal' ? (
+              <>
+                <span className="connect__disc connect__disc--r" aria-hidden="true" />
+                <span>本关结束，下一关马上开始…</span>
               </>
             ) : showOverlay ? (
-              <span>{hud.result === 'draw' ? `${hud.totalPairs} 对全部配对，平局！` : hud.result === 'win' ? '你赢啦！🎉' : '这局结束啦'}</span>
+              <span>{hud.result === 'draw' ? `三关打完，${hud.totalScores[hud.myColor]} : ${hud.totalScores[hud.oppColor]} 平局！` : hud.result === 'win' ? '你赢啦！🎉' : '这局结束啦'}</span>
             ) : hud.myTurn ? (
               <>
                 <span className={`connect__disc connect__disc--${hud.myColor}`} aria-hidden="true" />
@@ -447,12 +505,30 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
               </>
             )}
           </div>
-          <p className="memory__hint">配对了 +1 还能继续翻 · 配错就换对方 · 记住每张卡的位置</p>
+          <p className="memory__hint">共 3 关：4×4 → 4×5 → 4×6 · 配对了 +1 还能继续翻 · 三关总配对数多者获胜</p>
         </div>
       </div>
 
+      {hud.phase === 'reveal' && revealResult && (
+        <div className="memory__level glass" aria-live="polite">
+          <strong>🎉 第 {hud.level + 1} 关结束！</strong>
+          <div className="memory__level-rows">
+            <span>
+              你 <b>{revealResult[hud.myColor]}</b> 对
+            </span>
+            <em>VS</em>
+            <span>
+              {opp?.name ?? 'TA'} <b>{revealResult[hud.oppColor]}</b> 对
+            </span>
+          </div>
+          <small>
+            三关总分 {hud.totalScores[hud.myColor]} : {hud.totalScores[hud.oppColor]} · 下一关 {nextMeta.cols}×{nextMeta.rows} 马上开始…
+          </small>
+        </div>
+      )}
+
       {hud.countdownLabel && !showOverlay && (
-        <div className="sb__count memory__count" key={hud.countdownLabel} aria-live="polite">
+        <div className="sb__count memory__count" key={`${hud.level}-${hud.countdownLabel}`} aria-live="polite">
           <span className={hud.countdownLabel === 'GO!' ? 'is-go' : ''}>{hud.countdownLabel}</span>
         </div>
       )}
@@ -480,7 +556,7 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
             <span className="gameover__badge" aria-hidden="true">
               {copy.badge}
             </span>
-            <p className="gameover__en">SNOW MEMORY · {hud.totalPairs} PAIRS</p>
+            <p className="gameover__en">SNOW MEMORY · 3 LEVELS</p>
             <h2 className="gameover__title">{copy.title}</h2>
             <div className="memory__compare">
               <div className={`memory__compare-card ${hud.result === 'win' ? 'is-best' : ''}`}>
@@ -488,7 +564,7 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
                   <i className={`connect__disc connect__disc--${hud.myColor}`} aria-hidden="true" /> <Avatar value={me.avatar} alt={me.name} /> 你
                 </span>
                 <strong>
-                  {hud.scores[hud.myColor]}
+                  {hud.totalScores[hud.myColor]}
                   <small> 对</small>
                 </strong>
               </div>
@@ -497,10 +573,21 @@ export function MemoryGame({ client, session, me, opp, oppOnline, isHost, rematc
                   <i className={`connect__disc connect__disc--${hud.oppColor}`} aria-hidden="true" /> <Avatar value={opp?.avatar} alt={opp?.name ?? 'TA'} /> {opp?.name ?? 'TA'}
                 </span>
                 <strong>
-                  {hud.scores[hud.oppColor]}
+                  {hud.totalScores[hud.oppColor]}
                   <small> 对</small>
                 </strong>
               </div>
+            </div>
+            <div className="memory__recap">
+              {hud.levelResults.map((r, i) => (
+                <div key={i} className={`memory__recap-row ${r[hud.myColor] > r[hud.oppColor] ? 'is-win' : r[hud.myColor] < r[hud.oppColor] ? 'is-lose' : 'is-draw'}`}>
+                  <span>第 {i + 1} 关</span>
+                  <b>
+                    {r[hud.myColor]} : {r[hud.oppColor]}
+                  </b>
+                  <i>{r[hud.myColor] > r[hud.oppColor] ? '胜' : r[hud.myColor] < r[hud.oppColor] ? '负' : '平'}</i>
+                </div>
+              ))}
             </div>
             <p className="gameover__sub">{copy.desc}</p>
             <p className="gameover__fun">{copy.fun}</p>

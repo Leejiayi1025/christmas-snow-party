@@ -3,17 +3,30 @@ import { audio } from '../../lib/audio';
 import { mulberry32, shuffled } from '../../lib/prng';
 import type { RoomClient } from '../../net/room';
 
-export const QUIZ_MIN_COUNT = 8;
-export const QUIZ_MAX_COUNT = 12;
+export const QUIZ_TOTAL = 12;
 export const QUIZ_ANSWER_MS = 20000;
-export const QUIZ_REVEAL_MS = 3000;
+export const QUIZ_LIGHTNING_MS = 10000;
+export const QUIZ_REVEAL_MS = 3200;
 export const QUIZ_COUNTDOWN_MS = 3000;
+export const QUIZ_COMBO_MIN = 3;
+
+export type QuizKind = 'normal' | 'lightning' | 'double';
+
+export interface QuizRoundQuestion extends QuizQuestion {
+  kind: QuizKind;
+  answerMs: number;
+  /** base points when matched (1 normal / 1 lightning / 2 double) */
+  base: number;
+}
 
 export interface QuizHistoryItem {
   q: number;
   my: number | null;
   opp: number | null;
   match: boolean;
+  gained: number;
+  streak: number;
+  kind: QuizKind;
 }
 
 export interface QuizReveal {
@@ -22,6 +35,10 @@ export interface QuizReveal {
   opp: number | null;
   match: boolean;
   at: number;
+  gained: number;
+  bonus: number;
+  streak: number;
+  kind: QuizKind;
 }
 
 export interface QuizHudState {
@@ -29,11 +46,16 @@ export interface QuizHudState {
   countdownLabel: string;
   qIndex: number;
   total: number;
-  question: QuizQuestion;
+  question: QuizRoundQuestion;
+  kind: QuizKind;
+  answerMs: number;
   myPick: number | null;
   oppAnswered: boolean;
   reveal: QuizReveal | null;
   score: number;
+  maxScore: number;
+  streak: number;
+  bestStreak: number;
   timeLeftMs: number;
   history: QuizHistoryItem[];
   verdict: QuizVerdict;
@@ -44,10 +66,13 @@ export interface QuizHudState {
 export class QuizEngine {
   readonly round: number;
   readonly seed: number;
-  readonly questions: QuizQuestion[];
+  readonly questions: QuizRoundQuestion[];
+  readonly maxScore: number;
   phase: 'countdown' | 'question' | 'reveal' | 'over' = 'countdown';
   qIndex = 0;
   score = 0;
+  streak = 0;
+  bestStreak = 0;
   countdownStart = 0;
   goAt = 0;
   qDeadline = 0;
@@ -70,14 +95,31 @@ export class QuizEngine {
     this.cb = cb;
     this.clientRef = client;
     const rng = mulberry32((seed ^ 0x9e3779b1) >>> 0);
-    // 每局从大题库里随机抽 8–12 题，题目顺序和选项顺序都打乱，双方用同一个种子得到完全相同的题面
-    const count = QUIZ_MIN_COUNT + Math.floor(rng() * (QUIZ_MAX_COUNT - QUIZ_MIN_COUNT + 1));
+    // Fixed 12 questions from the big pool; 3 lightning + 3 double questions are placed at random spots
+    const kinds: QuizKind[] = Array.from({ length: QUIZ_TOTAL }, () => 'normal');
+    const spots = shuffled(
+      Array.from({ length: QUIZ_TOTAL }, (_, i) => i),
+      rng,
+    );
+    kinds[spots[0]] = 'lightning';
+    kinds[spots[1]] = 'lightning';
+    kinds[spots[2]] = 'lightning';
+    kinds[spots[3]] = 'double';
+    kinds[spots[4]] = 'double';
+    kinds[spots[5]] = 'double';
     this.questions = shuffled(QUIZ_QUESTIONS, rng)
-      .slice(0, count)
-      .map((item) => ({
-        q: item.q,
-        options: shuffled(item.options, rng) as [string, string, string, string],
-      }));
+      .slice(0, QUIZ_TOTAL)
+      .map((item, i) => {
+        const kind = kinds[i];
+        return {
+          q: item.q,
+          options: shuffled(item.options, rng) as [string, string, string, string],
+          kind,
+          answerMs: kind === 'lightning' ? QUIZ_LIGHTNING_MS : QUIZ_ANSWER_MS,
+          base: kind === 'double' ? 2 : 1,
+        };
+      });
+    this.maxScore = this.questions.reduce((n, q, i) => n + q.base + (i >= QUIZ_COMBO_MIN - 1 ? 1 : 0), 0);
     this.myPicks = Array.from({ length: this.questions.length }, () => null);
     this.oppPicks = Array.from({ length: this.questions.length }, () => null);
     this.unsub = client.on('game', (msg) => {
@@ -121,6 +163,10 @@ export class QuizEngine {
     this.cb.hud();
   }
 
+  private currentAnswerMs(): number {
+    return this.questions[this.qIndex]?.answerMs ?? QUIZ_ANSWER_MS;
+  }
+
   step(rawDt: number, nowMs = this.now()): void {
     if (this.disposed) return;
     void rawDt;
@@ -138,7 +184,7 @@ export class QuizEngine {
       if (elapsed >= QUIZ_COUNTDOWN_MS) {
         this.phase = 'question';
         this.goAt = nowMs;
-        this.qDeadline = nowMs + QUIZ_ANSWER_MS;
+        this.qDeadline = nowMs + this.currentAnswerMs();
         audio.sfx('go');
         this.cb.hud();
       }
@@ -158,7 +204,7 @@ export class QuizEngine {
         } else {
           this.qIndex += 1;
           this.phase = 'question';
-          this.qDeadline = nowMs + QUIZ_ANSWER_MS;
+          this.qDeadline = nowMs + this.currentAnswerMs();
           this.reveal = null;
           audio.sfx('tick');
           this.cb.hud();
@@ -169,12 +215,23 @@ export class QuizEngine {
 
   private startReveal(nowMs: number): void {
     const q = this.qIndex;
+    const info = this.questions[q];
     const my = this.myPicks[q];
     const opp = this.oppPicks[q];
     const match = my !== null && opp !== null && my === opp;
-    if (match) this.score += 1;
-    this.reveal = { q, my, opp, match, at: nowMs };
-    this.history.push({ q, my, opp, match });
+    let gained = 0;
+    let bonus = 0;
+    if (match) {
+      this.streak += 1;
+      bonus = this.streak >= QUIZ_COMBO_MIN ? 1 : 0;
+      gained = info.base + bonus;
+      this.score += gained;
+      this.bestStreak = Math.max(this.bestStreak, this.streak);
+    } else {
+      this.streak = 0;
+    }
+    this.reveal = { q, my, opp, match, at: nowMs, gained, bonus, streak: this.streak, kind: info.kind };
+    this.history.push({ q, my, opp, match, gained, streak: this.streak, kind: info.kind });
     this.revealStart = nowMs;
     this.phase = 'reveal';
     audio.sfx(match ? 'match' : 'mismatch');
@@ -182,7 +239,7 @@ export class QuizEngine {
   }
 
   verdict(): QuizVerdict {
-    const ratio = this.questions.length > 0 ? this.score / this.questions.length : 0;
+    const ratio = this.maxScore > 0 ? this.score / this.maxScore : 0;
     return QUIZ_VERDICTS.find((v) => ratio >= v.minRatio) ?? QUIZ_VERDICTS[QUIZ_VERDICTS.length - 1];
   }
 
@@ -197,16 +254,22 @@ export class QuizEngine {
     }
     const timeLeftMs =
       this.phase === 'question' ? Math.max(0, this.qDeadline - nowMs) : this.phase === 'reveal' ? Math.max(0, QUIZ_REVEAL_MS - (nowMs - this.revealStart)) : 0;
+    const q = this.questions[this.qIndex];
     return {
       phase: this.phase,
       countdownLabel,
       qIndex: this.qIndex,
       total: this.questions.length,
-      question: this.questions[this.qIndex],
+      question: q,
+      kind: q.kind,
+      answerMs: q.answerMs,
       myPick: this.myPicks[this.qIndex],
       oppAnswered: this.oppPicks[this.qIndex] !== null,
       reveal: this.reveal,
       score: this.score,
+      maxScore: this.maxScore,
+      streak: this.streak,
+      bestStreak: this.bestStreak,
       timeLeftMs,
       history: this.history,
       verdict: this.verdict(),

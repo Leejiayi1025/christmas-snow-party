@@ -10,7 +10,13 @@ import { quality } from '../../three/quality';
 import { Avatar } from '../../ui/Avatar';
 import { BackIcon, CheckIcon, RefreshIcon } from '../../ui/icons';
 import type { GameProps } from '../types';
-import { QUIZ_ANSWER_MS, QUIZ_REVEAL_MS, QuizEngine, type QuizHudState } from './engine';
+import { QUIZ_REVEAL_MS, QuizEngine, type QuizHudState } from './engine';
+
+const KIND_META: Record<string, { label: string; short: string }> = {
+  normal: { label: '普通题 · 默契 +1', short: '普通题' },
+  lightning: { label: '⚡ 闪电题 · 只有 10 秒！', short: '⚡ 闪电题' },
+  double: { label: '💎 双倍默契题 · 答对 +2', short: '💎 双倍题' },
+};
 
 const DEG = Math.PI / 180;
 const LETTERS = ['A', 'B', 'C', 'D'];
@@ -221,7 +227,7 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
   useEffect(() => {
     if (!hud.overVisible || overShown.current) return;
     overShown.current = true;
-    const ratio = hud.total > 0 ? hud.score / hud.total : 0;
+    const ratio = hud.maxScore > 0 ? hud.score / hud.maxScore : 0;
     if (ratio >= 0.55) {
       burstConfetti({ count: 70, power: 720 });
       confettiRain(2400, 22);
@@ -231,7 +237,7 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
     } else {
       audio.sfx('lose');
     }
-  }, [hud.overVisible, hud.score, hud.total]);
+  }, [hud.overVisible, hud.score, hud.maxScore]);
 
   const myVariant: MascotVariant = isHost ? 'host' : 'guest';
   const oppVariant: MascotVariant = isHost ? 'guest' : 'host';
@@ -239,10 +245,11 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
   const revealing = hud.phase === 'reveal' || hud.phase === 'over';
   const reveal = hud.reveal;
   const showOverlay = hud.phase === 'over';
-  const timeFrac = hud.phase === 'question' ? hud.timeLeftMs / QUIZ_ANSWER_MS : hud.phase === 'reveal' ? hud.timeLeftMs / QUIZ_REVEAL_MS : 0;
+  const timeFrac = hud.phase === 'question' ? hud.timeLeftMs / hud.answerMs : hud.phase === 'reveal' ? hud.timeLeftMs / QUIZ_REVEAL_MS : 0;
   const timeSec = Math.ceil(hud.timeLeftMs / 1000);
   const matchCount = hud.history.filter((h) => h.match).length;
-  const endRatio = hud.total > 0 ? hud.score / hud.total : 0;
+  const endRatio = hud.maxScore > 0 ? hud.score / hud.maxScore : 0;
+  const kindMeta = KIND_META[hud.kind] ?? KIND_META.normal;
 
   return (
     <div className="quiz">
@@ -285,12 +292,16 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
         <div className="quiz__body">
           <div className="quiz__card glass">
             <div className="quiz__card-head">
-              <span className="quiz__qnum">Q{hud.qIndex + 1}</span>
+              <span className="quiz__qnum">
+                Q{hud.qIndex + 1}
+                <span className={`quiz__kind is-${hud.kind}`}>{kindMeta.label}</span>
+                {hud.streak >= 2 && <span className="quiz__combo">🔥 连击 ×{hud.streak}</span>}
+              </span>
               <span className={`quiz__timer ${hud.phase === 'question' && timeSec <= 5 ? 'is-low' : ''}`}>
                 {hud.phase === 'question' ? `${timeSec}s` : hud.phase === 'reveal' ? '揭晓中' : hud.phase === 'over' ? '完成' : '准备'}
               </span>
             </div>
-            <h2 className="quiz__question">{q.q}</h2>
+            <h2 className={`quiz__question ${hud.kind !== 'normal' ? `is-${hud.kind}` : ''}`}>{q.q}</h2>
             <div className="quiz__timebar" aria-hidden="true">
               <i className={revealing ? 'is-reveal' : ''} style={{ width: `${Math.max(0, Math.min(1, timeFrac)) * 100}%` }} />
             </div>
@@ -356,7 +367,7 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
                   <p className="quiz__status">揭晓答案…</p>
                 ) : (
                   <p className="quiz__status quiz__status--wait">
-                    <span className="spinner" aria-hidden="true" /> 已锁定，等 TA 选择…（还可以改哦）
+                    <span className="spinner" aria-hidden="true" /> 已锁定，等 TA 选择…
                   </p>
                 )}
               </>
@@ -364,10 +375,12 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
             {revealing && reveal && (
               <p className={`quiz__verdict ${reveal.match ? 'is-match' : 'is-miss'}`} key={reveal.at}>
                 {reveal.match
-                  ? '心有灵犀！默契 +1'
+                  ? `${reveal.kind === 'double' ? '💎 双倍默契！' : '心有灵犀！'}默契 +${reveal.gained}${reveal.bonus ? '（连击奖励 +1）' : ''}`
                   : reveal.my === null || reveal.opp === null
                     ? '时间到！这题没来得及对上'
-                    : '想法不一样～下一题再战'}
+                    : reveal.kind === 'lightning'
+                      ? '⚡ 闪电题没对上～下一题手速快一点'
+                      : '想法不一样～下一题再战'}
               </p>
             )}
           </div>
@@ -413,15 +426,17 @@ export function QuizGame({ client, session, me, opp, oppOnline, isHost, rematchP
             <h2 className="gameover__title">{hud.verdict.title}</h2>
             <div className="quiz__total">
               <strong>{hud.score}</strong>
-              <span>/ {hud.total}</span>
+              <span>/ {hud.maxScore}</span>
             </div>
-            <p className="gameover__sub">{hud.verdict.desc}</p>
-            <p className="gameover__fun">{funLine(hud.score, hud.total)}</p>
+            <p className="gameover__sub">
+              {hud.verdict.desc}（共 {hud.total} 题，最高连击 ×{hud.bestStreak}）
+            </p>
+            <p className="gameover__fun">{funLine(hud.score, hud.maxScore)}</p>
             <div className="quiz__dots" aria-label={`${hud.total} 题中答对 ${matchCount} 题`}>
               {Array.from({ length: hud.total }, (_, i) => {
                 const item = hud.history[i];
                 return (
-                  <span key={i} className={`quiz__dot ${item?.match ? 'is-match' : 'is-miss'}`} title={`第 ${i + 1} 题`}>
+                  <span key={i} className={`quiz__dot ${item?.match ? 'is-match' : 'is-miss'} ${item?.kind === 'double' ? 'is-double' : item?.kind === 'lightning' ? 'is-lightning' : ''}`} title={`第 ${i + 1} 题${item ? ` · ${KIND_META[item.kind].short}` : ''}`}>
                     {item?.match ? '♥' : '·'}
                   </span>
                 );

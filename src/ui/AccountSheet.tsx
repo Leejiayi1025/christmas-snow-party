@@ -47,11 +47,11 @@ export function AccountSheet({ open, profile, guest, onLogout, onClose }: Accoun
 
         {guest ? (
           <p className="account__note">
-            你现在是游客身份，8 款小游戏和联机房间都能随便玩，名字和头像只是临时随机生成的。想换上专属的猫咪头像，就退出体验，用 <b>ailee</b> 或 <b>iailee</b> 的暗号登录。
+            你现在是游客身份，14 款小游戏和联机房间都能随便玩，名字和头像只是临时随机生成的。想换上专属的猫咪头像，就退出体验，用 <b>ailee</b> 或 <b>iailee</b> 的暗号登录。
           </p>
         ) : (
           <p className="account__note">
-            名字和头像已经和账号绑定好啦。创建或加入房间后，<b>{profile.name}</b> 的猫咪头像和名字会出现在 TA 的手机上，8 款小游戏里也一直用它。
+            名字和头像已经和账号绑定好啦。创建或加入房间后，<b>{profile.name}</b> 的猫咪头像和名字会出现在 TA 的手机上，14 款小游戏里也一直用它。
           </p>
         )}
 
