@@ -553,6 +553,60 @@
   transition: transform 0.1s ease, border-color 0.18s ease, color 0.18s ease;
 }
 
+.auth__invite {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  align-self: stretch;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 211, 107, 0.6);
+  background: linear-gradient(135deg, rgba(255, 211, 107, 0.2) 0%, rgba(255, 138, 43, 0.1) 100%);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+}
+
+.auth__invite-icon {
+  flex-shrink: 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.auth__invite strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--gold-300, #ffe08a);
+}
+
+.auth__invite p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ice-100);
+}
+
+.auth__invite b {
+  color: var(--gold-300, #ffe08a);
+  font-family: var(--font-num, inherit);
+  letter-spacing: 0.08em;
+}
+
+.auth__guest.is-invite {
+  padding: 13px 22px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #3d2600;
+  background: linear-gradient(135deg, #ffe08a 0%, #ffb347 100%);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32), inset 0 -3px 0 rgba(154, 88, 0, 0.35);
+}
+
+.auth__guest.is-invite:active {
+  color: #3d2600;
+  border-color: #fff;
+}
+
 .auth__guest:active {
   transform: scale(0.97);
   border-color: var(--gold-400);

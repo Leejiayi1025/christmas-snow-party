@@ -454,6 +454,8 @@ export default function App() {
   const roomShareUrl = room ? `${baseHref}?room=${room.code}` : '';
   const shareUrl = roomShareUrl || `${baseHref}?trial=1`;
   const posterUrl = new URL('poster.html', baseHref).toString();
+  const urlInviteCode = normalizeCode(new URLSearchParams(window.location.search).get('room') ?? '');
+  const inviteCode = urlInviteCode.length === 4 ? urlInviteCode : '';
 
   return (
     <div className="app">
@@ -466,7 +468,13 @@ export default function App() {
       )}
 
       {!signedIn ? (
-        <AuthScreen soundOn={profile.soundOn} onToggleSound={onToggleSound} onAuthed={onAuthed} onGuest={enterGuest} />
+        <AuthScreen
+          soundOn={profile.soundOn}
+          onToggleSound={onToggleSound}
+          onAuthed={onAuthed}
+          onGuest={enterGuest}
+          inviteCode={inviteCode}
+        />
       ) : (
         <>
           {screen === 'home' && (

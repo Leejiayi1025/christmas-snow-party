@@ -31,7 +31,14 @@ type EventMap = {
 
 type RawMsg = Record<string, unknown> & { t?: string; f?: string; m?: string; pn?: string; pa?: string };
 
-const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081'];
+// 同时连接多个公共 MQTT over WSS 中继（并行 + 后台重连），每条消息发到所有已连上的 broker：
+// 公共 broker 时快时慢，只要两台设备有任意一个共同连上的 broker 就能互通，避免先后回退到不同 broker 导致互相找不到。
+const BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://mqtt-dashboard.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081',
+  'wss://broker.hivemq.com:8884/mqtt',
+];
 const TOPIC_PREFIX = 'xmas-snow-party/v1';
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const ICE_SERVERS: RTCIceServer[] = [
@@ -39,7 +46,8 @@ const ICE_SERVERS: RTCIceServer[] = [
 ];
 const HEARTBEAT_MS = 1200;
 const PEER_TIMEOUT_MS = 7000;
-const JOIN_TIMEOUT_MS = 9000;
+const JOIN_TIMEOUT_MS = 10000;
+const CONNECT_TIMEOUT_MS = 12000;
 
 function randomCode(): string {
   let code = '';
@@ -83,7 +91,7 @@ export class RoomClient {
   transport: TransportKind = 'relay';
   connState: ConnState = 'idle';
 
-  private mqttClient: MqttClient | null = null;
+  private mqttClients: MqttClient[] = [];
   private topic = '';
   private listeners: { [K in keyof EventMap]: Set<(payload: EventMap[K]) => void> } = {
     conn: new Set(),
@@ -106,7 +114,6 @@ export class RoomClient {
   private joinedAt = 0;
   private closed = false;
   private leaving = false;
-  private everConnected = false;
 
   on<K extends keyof EventMap>(event: K, cb: (payload: EventMap[K]) => void): () => void {
     this.listeners[event].add(cb as (payload: EventMap[K]) => void);
@@ -169,7 +176,7 @@ export class RoomClient {
 
   updateMe(me: PlayerInfo): void {
     this.me = { ...me };
-    if (this.mqttClient?.connected) this.publish({ t: 'hello', h: this.isHost ? 1 : 0 });
+    if (this.connectedCount() > 0) this.publish({ t: 'hello', h: this.isHost ? 1 : 0 });
   }
 
   selectGame(game: GameId | null): void {
@@ -197,113 +204,112 @@ export class RoomClient {
     this.timers = [];
     if (this.joinTimer) window.clearTimeout(this.joinTimer);
     if (this.rtcRetryTimer) window.clearTimeout(this.rtcRetryTimer);
-    const client = this.mqttClient;
-    this.mqttClient = null;
+    const clients = this.mqttClients;
+    this.mqttClients = [];
     window.setTimeout(() => {
-      try {
-        client?.end(true);
-      } catch {
-        /* ignore */
+      for (const client of clients) {
+        try {
+          client.end(true);
+        } catch {
+          /* ignore */
+        }
       }
-    }, 240);
+    }, 260);
   }
 
   /* ───────────────────────── transport ───────────────────────── */
 
-  private async connectMqtt(): Promise<void> {
+  private connectedCount(): number {
+    let n = 0;
+    for (const client of this.mqttClients) if (client.connected) n += 1;
+    return n;
+  }
+
+  /**
+   * Connect to every broker in parallel and resolve as soon as the first one is subscribed.
+   * The remaining brokers keep connecting / reconnecting in the background; whenever one comes
+   * online we re-announce ourselves there so a shared broker is found even on flaky networks.
+   */
+  private connectMqtt(): Promise<void> {
     this.setConn('connecting');
-    let lastError: unknown = null;
-    for (const url of BROKERS) {
-      try {
-        const client = await this.openBroker(url);
-        if (this.closed) {
-          client.end(true);
-          throw new Error('closed');
-        }
-        this.mqttClient = client;
-        this.setConn('connected');
-        return;
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    this.setConn('error', lastError instanceof Error ? lastError.message : '无法连接到联机服务器');
-    throw lastError instanceof Error ? lastError : new Error('connect-failed');
-  }
-
-  private openBroker(url: string): Promise<MqttClient> {
     return new Promise((resolve, reject) => {
-      const clientId = `xsp_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
-      const client = mqtt.connect(url, {
-        clientId,
-        clean: true,
-        keepalive: 25,
-        reconnectPeriod: 1600,
-        connectTimeout: 6500,
-        protocolVersion: 4,
-        resubscribe: true,
-      });
       let settled = false;
-      const timer = window.setTimeout(() => {
+      const failTimer = window.setTimeout(() => {
         if (settled) return;
         settled = true;
-        try {
-          client.end(true);
-        } catch {
-          /* ignore */
-        }
-        reject(new Error('timeout'));
-      }, 7200);
-      client.on('connect', () => {
-        if (settled) {
-          // already connected through this broker after a reconnect
-          return;
-        }
-        settled = true;
-        window.clearTimeout(timer);
-        client.subscribe(this.topic, { qos: 0 }, () => {
-          resolve(client);
-        });
-        this.bindBrokerEvents(client);
-      });
-      client.on('error', (error) => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        try {
-          client.end(true);
-        } catch {
-          /* ignore */
-        }
-        reject(error);
-      });
-    });
-  }
+        this.setConn('error', '无法连接到联机服务器');
+        reject(new Error('connect-timeout'));
+      }, CONNECT_TIMEOUT_MS);
 
-  private bindBrokerEvents(client: MqttClient): void {
-    client.on('message', (_topic, payload) => {
-      this.handleRaw(payload.toString());
-    });
-    client.on('reconnect', () => {
-      if (this.closed || this.leaving) return;
-      if (this.transport !== 'direct') this.setConn('reconnecting');
-    });
-    client.on('close', () => {
-      if (this.closed || this.leaving) return;
-      if (this.transport !== 'direct') this.setConn('reconnecting');
-    });
-    client.on('connect', () => {
-      if (this.closed || this.leaving) return;
-      // re-announce ourselves after a reconnect so the other side updates presence immediately
-      if (this.everConnected) {
+      const announce = () => {
+        if (this.closed) return;
         this.publish({ t: 'hello', h: this.isHost ? 1 : 0 });
         if (this.isHost) this.publishSync();
+      };
+
+      for (const url of BROKERS) {
+        const clientId = `xsp_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+        let client: MqttClient;
+        try {
+          client = mqtt.connect(url, {
+            clientId,
+            clean: true,
+            keepalive: 25,
+            reconnectPeriod: 2200,
+            connectTimeout: 7000,
+            protocolVersion: 4,
+            resubscribe: true,
+            // never queue publishes while offline — stale presence/game messages must not arrive late
+            queueQoSZero: false,
+          });
+        } catch {
+          continue;
+        }
+        this.mqttClients.push(client);
+        let subscribedOnce = false;
+
+        client.on('connect', () => {
+          if (this.closed || this.leaving) return;
+          client.subscribe(this.topic, { qos: 0 }, (err) => {
+            if (this.closed || this.leaving || err) return;
+            if (!subscribedOnce) {
+              subscribedOnce = true;
+              if (!settled) {
+                settled = true;
+                window.clearTimeout(failTimer);
+                this.setConn('connected');
+                resolve();
+                return;
+              }
+            }
+            // Either this is a broker that came online after we were already connected,
+            // or a reconnect — (re)announce ourselves so the peer can find us on this broker.
+            announce();
+          });
+        });
+        client.on('message', (_topic, payload) => {
+          this.handleRaw(payload.toString());
+        });
+        client.on('reconnect', () => {
+          if (this.closed || this.leaving) return;
+          if (this.transport !== 'direct' && this.connectedCount() === 0) this.setConn('reconnecting');
+        });
+        client.on('close', () => {
+          if (this.closed || this.leaving) return;
+          if (this.transport !== 'direct' && this.connectedCount() === 0) this.setConn('reconnecting');
+        });
+        client.on('error', () => {
+          /* mqtt.js reconnects on its own */
+        });
+      }
+
+      if (this.mqttClients.length === 0) {
+        window.clearTimeout(failTimer);
+        settled = true;
+        this.setConn('error', '当前浏览器无法连接联机服务器');
+        reject(new Error('connect-failed'));
       }
     });
-    client.on('error', () => {
-      /* reconnect logic is handled by mqtt.js */
-    });
-    this.everConnected = true;
   }
 
   private pub(msg: RawMsg, viaDc = false): void {
@@ -319,9 +325,15 @@ export class RoomClient {
   }
 
   private publishMqtt(msg: RawMsg): void {
-    const client = this.mqttClient;
-    if (!client || !client.connected) return;
-    client.publish(this.topic, JSON.stringify(msg), { qos: 0 });
+    const payload = JSON.stringify(msg);
+    for (const client of this.mqttClients) {
+      if (!client.connected) continue;
+      try {
+        client.publish(this.topic, payload, { qos: 0 });
+      } catch {
+        /* ignore — other brokers may still deliver */
+      }
+    }
   }
 
   private publish(msg: RawMsg, viaDc = false): void {

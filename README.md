@@ -69,7 +69,8 @@
 
 - **前端**：React 19 + Vite 7 + TypeScript + three.js（@react-three/fiber / drei），PWA 可添加到主屏幕；游戏音效与内置圣诞颂歌（公版）用 Web Audio 实时合成，用户导入的本地音乐用 `HTMLAudioElement` 循环播放并保存在 IndexedDB。
 - **联机**：纯静态页面，没有自建服务器。
-  - 信令与保底中继：公共 MQTT over WSS（主 `broker.emqx.io:8084`，备 `test.mosquitto.org:8081`），房间 topic 为 `xmas-snow-party/v1/<房间码>`，只传昵称、头像标识和游戏状态，没有账号和隐私数据。
+  - 信令与保底中继：公共 MQTT over WSS，**同时并行连接 4 个公共 broker**（`broker.emqx.io:8084`、`mqtt-dashboard.com:8884`、`test.mosquitto.org:8081`、`broker.hivemq.com:8884`），首个连上即可开始，其余在后台继续连接 / 自动重连；每条消息发到所有已连上的 broker，接收端按消息 id 去重。公共 broker 时快时慢，这样做只要两台设备有任意一个共同连上的 broker 就能互通，不会因为先后回退到不同 broker 而互相找不到。房间 topic 为 `xmas-snow-party/v1/<房间码>`，只传昵称、头像标识和游戏状态，没有账号和隐私数据。
+  - 扫码 / 邀请链接进房：`?room=<房间码>` 未登录时，登录页顶部会显示「TA 正在房间里等你！」邀请横幅，底部按钮变成金色的「以游客身份直接加入房间」；无论是登录专属账号还是点游客，都会自动弹出加入弹层并进房。
   - 进房后两端会尝试用 WebRTC DataChannel 直连（STUN 打洞），成功后面板显示「直连 · 超快」；打洞失败或断开时自动回落到 MQTT 中继，并把同一条消息两路并发、按消息 id 去重。
 - **房间码**：4 位，字符集 `ABCDEFGHJKMNPQRSTUVWXYZ23456789`（去掉 0/O、1/I/L 等易混字符）。
 - **认证**：`src/lib/auth.ts`。账号白名单只有 `ailee`、`iailee`；密码用 PBKDF2-SHA256 150000 轮（WebCrypto 不可用时退回纯 JS SHA-256 2500 轮）+ 16 字节随机盐，存在本设备 `localStorage`（key `christmas-snow-party-auth-v1`）。会话同样在 `localStorage`。游客在 `sessionStorage`（key `christmas-snow-party-guest-v1`）。
@@ -125,6 +126,7 @@ scripts/                  图标生成、字体清理、部署脚本
 | `node .qa/share.mjs` | 海报页图片与复制链接、`?trial=1` 自动游客、游客账号弹层、登录页游客入口、游客刷新保持、首页二维码、房间二维码、离开房间；输出 `qr-home.png` / `qr-room.png` 供解码验证 |
 | `node .qa/music.mjs` | 音乐盒：4 首内置颂歌、切换与刷新保持、本地 wav 导入（IndexedDB）、刷新恢复、删除回退、非法文件提示、0 console error |
 | `QA_GAME=whack node .qa/deep8.mjs` | 指定游戏完整一局 + 结算 + 再来一局 + 退出确认 + 房主离开（支持 whack / draw / quiz / knowme / connect / memory；quiz / knowme 题量按界面动态读取，whack 目标数按 10–15 动态循环） |
+| `node .qa/qrjoin.mjs` | 模拟扫码进房：房主建房后，一台全新手机打开 `?room=房间码`，验证登录页邀请横幅、点游客后自动加入、房主看到客人 |
 | `node .qa/smoke8.mjs` | 登录两位账号进房后，依次进入 5 款新游戏（倒计时 / 基础玩法 / 退出确认回房间）；`QA_ONLY=snowball,sled,quiz node .qa/smoke8.mjs` 可冒烟旧 3 款 |
 | `QA_URL=https://leejiayi1025.github.io/christmas-snow-party/ node .qa/share.mjs` | 线上版本海报页与游客 / 二维码流程 |
 
@@ -134,6 +136,6 @@ scripts/                  图标生成、字体清理、部署脚本
 
 - 登录/注册是**纯前端本地门禁**：账号白名单和密码校验都在浏览器里完成，只存在当前设备的 `localStorage`，作用是氛围和防止误入，不能当作真正的安全认证；换一台设备 / 换浏览器需要重新给账号设暗号。
 - 「忘记暗号」只能清空本设备上该账号的暗号后重新设置。
-- 联机依赖公共 MQTT 中继与 WebRTC，公共 broker 不保证 SLA；只传昵称、头像标识和游戏状态，不要在里面输入敏感信息。
+- 联机依赖公共 MQTT 中继与 WebRTC，公共 broker 不保证 SLA（现在会同时连 4 个公共 broker 互为备份，但网络受限时仍可能全部连不上）；只传昵称、头像标识和游戏状态，不要在里面输入敏感信息。
 - 游客链接（`?trial=1`）和海报页是公开可访问的，任何人都能体验 8 款游戏；专属账号的猫头像和名字只在登录后显示。
 - GitHub Pages 在国内网络环境下可能加载较慢，需要网络能访问 `github.io`。

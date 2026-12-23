@@ -12,9 +12,11 @@ interface AuthScreenProps {
   onToggleSound: () => void;
   onAuthed: (id: AccountId) => void;
   onGuest: () => void;
+  /** 4-char room code when the page was opened from a room QR / invite link */
+  inviteCode?: string;
 }
 
-export function AuthScreen({ soundOn, onToggleSound, onAuthed, onGuest }: AuthScreenProps) {
+export function AuthScreen({ soundOn, onToggleSound, onAuthed, onGuest, inviteCode = '' }: AuthScreenProps) {
   const [registered, setRegistered] = useState<AccountId[]>(() => registeredAccounts());
   const [mode, setMode] = useState<AuthMode>(() => (registered.length > 0 ? 'login' : 'register'));
   const [selected, setSelected] = useState<AccountId>(() => {
@@ -147,6 +149,20 @@ export function AuthScreen({ soundOn, onToggleSound, onAuthed, onGuest }: AuthSc
           </h1>
           <p className="auth__sub">输入你们的专属暗号，一起过两个人的圣诞夜</p>
         </section>
+
+        {inviteCode && (
+          <section className="auth__invite glass" data-invite-code={inviteCode} aria-live="polite">
+            <span className="auth__invite-icon" aria-hidden="true">
+              💌
+            </span>
+            <div>
+              <strong>TA 正在房间里等你！</strong>
+              <p>
+                房间码 <b>{inviteCode}</b> · 登录专属账号后会自动加入；也可以直接点最下面的「以游客身份加入房间」。
+              </p>
+            </div>
+          </section>
+        )}
 
         <section className="auth__card glass" aria-label="账号登录与首次注册">
           <div className="auth__tabs" role="tablist" aria-label="登录或首次注册">
@@ -367,7 +383,7 @@ export function AuthScreen({ soundOn, onToggleSound, onAuthed, onGuest }: AuthSc
 
         <button
           type="button"
-          className="auth__guest"
+          className={`auth__guest ${inviteCode ? 'is-invite' : ''}`}
           data-action="guest"
           onClick={() => {
             audio.unlock();
@@ -376,7 +392,7 @@ export function AuthScreen({ soundOn, onToggleSound, onAuthed, onGuest }: AuthSc
             onGuest();
           }}
         >
-          不是 ailee 或 iailee？先以游客身份体验一下 →
+          {inviteCode ? `🎁 以游客身份直接加入房间 ${inviteCode} →` : '不是 ailee 或 iailee？先以游客身份体验一下 →'}
         </button>
 
         <p className="auth__foot">
