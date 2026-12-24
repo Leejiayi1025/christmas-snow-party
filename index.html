@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <script type="module" crossorigin src="/christmas-snow-party/assets/polyfills-DWHDuAjy.js"></script>
+
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#081428" />
+    <meta name="description" content="圣诞雪夜派对：两个人的圣诞联机小游戏。雪球大作战、雪橇冲刺、心有灵犀，打开链接就能和 TA 一起玩。" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="雪夜派对" />
+    <link rel="icon" type="image/svg+xml" href="/christmas-snow-party/favicon.svg" />
+    <link rel="apple-touch-icon" href="/christmas-snow-party/apple-touch-icon.png" />
+    <title>圣诞雪夜派对 · 双人联机小游戏</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #081428;
+        overscroll-behavior: none;
+      }
+      .boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 24px;
+        box-sizing: border-box;
+        text-align: center;
+        font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        color: #deecff;
+        background: radial-gradient(circle at 50% 30%, #1d3f78 0%, #0b1c3b 55%, #061226 100%);
+      }
+      .boot__snow {
+        font-size: 44px;
+        line-height: 1;
+        animation: bootSpin 2.4s linear infinite;
+        filter: drop-shadow(0 0 14px rgba(111, 195, 255, 0.7));
+      }
+      .boot__title {
+        font-size: 20px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+      }
+      .boot__sub {
+        max-width: 300px;
+        font-size: 13px;
+        line-height: 1.6;
+        color: rgba(222, 236, 255, 0.78);
+      }
+      .boot__bar {
+        width: 132px;
+        height: 4px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.14);
+      }
+      .boot__bar i {
+        display: block;
+        width: 40%;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #ffd36b, #ff8a2b);
+        animation: bootSlide 1.1s ease-in-out infinite;
+      }
+      .boot__retry {
+        margin-top: 6px;
+        padding: 10px 22px;
+        border: 0;
+        border-radius: 999px;
+        font-size: 14px;
+        font-weight: 800;
+        color: #3d2600;
+        background: linear-gradient(135deg, #ffe08a 0%, #ffb347 100%);
+        box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
+      }
+      @keyframes bootSpin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @keyframes bootSlide {
+        0% {
+          transform: translateX(-110%);
+        }
+        100% {
+          transform: translateX(260%);
+        }
+      }
+    </style>
+    <script type="module" crossorigin src="/christmas-snow-party/assets/index-CN_LkzU2.js"></script>
+    <link rel="stylesheet" crossorigin href="/christmas-snow-party/assets/index-CO3Haz60.css">
+    <script type="module">import.meta.url;import("_").catch(()=>1);(async function*(){})().next();window.__vite_is_modern_browser=true</script>
+    <script type="module">!function(){if(window.__vite_is_modern_browser===true)return;console.warn("vite: loading legacy chunks, syntax error above and the same error below should be ignored");var e=document.getElementById("vite-legacy-polyfill");if(!e||"SCRIPT"!=e.tagName)for(var t=document.getElementsByTagName("script"),n=t.length;n--;){if(t[n].id=='vite-legacy-polyfill'){e=t[n];break}}var s=document.createElement("script");s.src=e.src,s.onload=function(){!function(){var e=document.getElementById('vite-legacy-entry');if(!e||"SCRIPT"!=e.tagName)for(var t=document.getElementsByTagName("script"),n=t.length;n--;){if(t[n].id=='vite-legacy-entry'){e=t[n];break}}System.import(e.getAttribute('data-src'))}()},document.body.appendChild(s)}();</script>
+  <link rel="manifest" href="/christmas-snow-party/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/christmas-snow-party/registerSW.js"></script></head>
+  <body>
+    <div id="root">
+      <div class="boot" id="boot">
+        <span class="boot__snow" aria-hidden="true">❄</span>
+        <span class="boot__title">圣诞雪夜派对</span>
+        <span class="boot__bar" aria-hidden="true"><i></i></span>
+        <span class="boot__sub" id="bootText">正在装点圣诞树…</span>
+        <button type="button" class="boot__retry" id="bootRetry" onclick="location.reload()" hidden>刷新重试</button>
+      </div>
+    </div>
+    <script>
+      // 脚本加载失败 / 运行出错 / 网络太慢时给出明确提示和重试按钮，而不是一直停在加载画面
+      (function () {
+        function show(msg) {
+          var el = document.getElementById('bootText');
+          if (!el) return;
+          el.textContent = msg;
+          var btn = document.getElementById('bootRetry');
+          if (btn) btn.hidden = false;
+        }
+        function slow() {
+          show('加载时间有点长：可能是网络较慢，或当前浏览器版本偏旧。可以点下面刷新重试；在微信里请点右上角 ··· 选择「在浏览器打开」。');
+        }
+        window.addEventListener(
+          'error',
+          function (e) {
+            var t = e && e.target;
+            if (t && t.tagName === 'SCRIPT') {
+              show('脚本加载失败：请检查网络后刷新重试，或在微信里点右上角 ··· 选择「在浏览器打开」。');
+            } else if (e && e.message) {
+              show('页面启动出错：' + e.message + '（可以刷新重试，或换用 Safari / Chrome 打开）');
+            }
+          },
+          true,
+        );
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e && e.reason;
+          var msg = r && (r.message || String(r));
+          show('页面启动出错：' + (msg || '未知错误') + '（可以刷新重试，或换用 Safari / Chrome 打开）');
+        });
+        setTimeout(slow, 12000);
+      })();
+    </script>
+    <script nomodule>!function(){var e=document,t=e.createElement("script");if(!("noModule"in t)&&"onbeforeload"in t){var n=!1;e.addEventListener("beforeload",(function(e){if(e.target===t)n=!0;else if(!e.target.hasAttribute("nomodule")||!n)return;e.preventDefault()}),!0),t.type="module",t.src=".",e.head.appendChild(t),t.remove()}}();</script>
+    <script nomodule crossorigin id="vite-legacy-polyfill" src="/christmas-snow-party/assets/polyfills-legacy-DSpiRleS.js"></script>
+    <script nomodule crossorigin id="vite-legacy-entry" data-src="/christmas-snow-party/assets/index-legacy-DKbBATrH.js">!function(){var e=document.getElementById('vite-legacy-entry');if(!e||"SCRIPT"!=e.tagName)for(var t=document.getElementsByTagName("script"),n=t.length;n--;){if(t[n].id=='vite-legacy-entry'){e=t[n];break}}System.import(e.getAttribute('data-src'))}()</script>
+  </body>
+</html>
