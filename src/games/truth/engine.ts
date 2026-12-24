@@ -1,30 +1,63 @@
-import { TRUTH_CATEGORIES, TRUTH_CAT_MAP, TRUTH_QUESTIONS, type Heat, type TruthCat, type TruthCategory, type TruthQuestion } from '../../data/truth';
+import {
+  TRUTH_CATS,
+  TRUTH_DICE_HEAT,
+  TRUTH_QUESTIONS,
+  TRUTH_TOTAL_ROUNDS,
+  type TruthCat,
+  type TruthHeat,
+  type TruthQuestion,
+} from '../../data/truth';
 import { audio } from '../../lib/audio';
 import { mulberry32, shuffled } from '../../lib/prng';
 import type { RoomClient } from '../../net/room';
 
-export const TRUTH_TOTAL = 10;
-export const TRUTH_ANSWER_MS = 24000;
-export const TRUTH_REVEAL_MS = 5200;
 export const TRUTH_COUNTDOWN_MS = 3000;
+export const TRUTH_ROLL_TIMEOUT_MS = 15000;
+export const TRUTH_ROLL_MS = 1600;
+export const TRUTH_ANSWER_MS = 60000;
+export const TRUTH_RATING_MS = 30000;
+export const TRUTH_FOLLOWUP_MS = 45000;
+export const TRUTH_FOLLOW_RATING_MS = 20000;
+export const TRUTH_REVEAL_MS = 4500;
+export const TRUTH_MAX_SKIPS = 2;
+export const TRUTH_SKIP_PENALTY = 2;
 export const TRUTH_REACTIONS = ['😏', '😳', '❤️', '🔥'] as const;
-export const HEAT_POINTS: [number, number, number, number] = [2, 5, 8, 12];
-export const HEAT_LABELS = ['含蓄', '坦率', '大胆', '火辣'] as const;
 
-export interface TruthHistoryItem {
-  q: number;
-  pick: number | null;
-  heat: Heat;
-  pts: number;
-  byMe: boolean;
+export type TruthPhase = 'countdown' | 'roll' | 'rolling' | 'question' | 'rating' | 'followup' | 'followRating' | 'reveal' | 'over';
+
+export const TRUTH_RATING_OPTIONS = [
+  { v: 2, label: '太坦诚了', emoji: '💯', bonus: 3, hint: '回答得超认真，加 3 心跳' },
+  { v: 1, label: '勉强过关', emoji: '😌', bonus: 1, hint: '还算诚实，加 1 心跳' },
+  { v: 0, label: '在敷衍我', emoji: '🤨', bonus: 0, hint: '必须回答追问才行' },
+] as const;
+
+export const TRUTH_FOLLOW_OPTIONS = [
+  { v: 1, label: '这还差不多', emoji: '🥰', bonus: 2, hint: '追问也答了，加 2 心跳' },
+  { v: 0, label: '还是敷衍', emoji: '😤', bonus: 0, hint: '不加心跳，下轮再战' },
+] as const;
+
+export interface TruthRoundPlan {
+  dice: number;
+  heat: TruthHeat;
+  q: TruthQuestion;
 }
 
-export interface TruthReveal {
-  q: number;
-  pick: number | null;
-  heat: Heat;
-  pts: number;
+export interface TruthHistoryItem {
+  i: number;
+  dice: number;
+  heat: TruthHeat;
+  q: string;
+  cat: TruthCat;
   byMe: boolean;
+  base: number;
+  bonus: number;
+  delta: number;
+  skipped: boolean;
+  rating: number | null;
+  followRating: number | null;
+}
+
+export interface TruthReveal extends TruthHistoryItem {
   at: number;
 }
 
@@ -36,73 +69,90 @@ export interface TruthReaction {
 }
 
 export interface TruthHudState {
-  phase: 'countdown' | 'question' | 'reveal' | 'over';
+  phase: TruthPhase;
   countdownLabel: string;
-  qIndex: number;
+  roundIdx: number;
   total: number;
+  dice: number;
+  heat: TruthHeat;
   question: TruthQuestion;
-  category: TruthCategory;
-  /** true when it is my turn to answer */
-  answererIsMe: boolean;
-  answererName: 'me' | 'opp';
-  myPick: number | null;
-  reveal: TruthReveal | null;
+  category: { name: string; emoji: string; color: string };
+  /** the roller is also the answerer; host rolls even rounds, guest rolls odd rounds */
+  rollerIsMe: boolean;
+  rollerName: 'me' | 'opp';
   myScore: number;
   oppScore: number;
+  mySkips: number;
+  oppSkips: number;
   timeLeftMs: number;
+  timeFrac: number;
+  reveal: TruthReveal | null;
+  rating: number | null;
+  followRating: number | null;
   history: TruthHistoryItem[];
   lastReact: TruthReaction | null;
   overVisible: boolean;
   result: 'win' | 'lose' | 'draw' | null;
 }
 
-/** Pick 10 questions with rotating categories so nobody gets bored by one topic. */
-function pickQuestions(seed: number): TruthQuestion[] {
+/** Build 12 deterministic rounds: dice value + a never-repeated question from the matching heat pool. */
+function buildPlan(seed: number): TruthRoundPlan[] {
   const rng = mulberry32((seed ^ 0x7a17b00b) >>> 0);
-  const byCat = new Map<TruthCat, TruthQuestion[]>();
-  for (const c of TRUTH_CATEGORIES) byCat.set(c.id, []);
-  for (const q of TRUTH_QUESTIONS) byCat.get(q.cat)?.push(q);
-  const cats = shuffled(
-    TRUTH_CATEGORIES.map((c) => c.id),
-    rng,
-  );
-  const pools = new Map<TruthCat, TruthQuestion[]>();
-  for (const c of cats) pools.set(c, shuffled(byCat.get(c) ?? [], rng));
-  const out: TruthQuestion[] = [];
-  let round = 0;
-  while (out.length < TRUTH_TOTAL) {
-    for (const c of cats) {
-      const pool = pools.get(c) ?? [];
-      if (round < pool.length && out.length < TRUTH_TOTAL) out.push(pool[round]);
+  const pools: Record<TruthHeat, TruthQuestion[]> = { 0: [], 1: [], 2: [], 3: [] };
+  for (const q of TRUTH_QUESTIONS) pools[q.heat].push(q);
+  for (const h of [0, 1, 2, 3] as TruthHeat[]) pools[h] = shuffled(pools[h], rng);
+  const used = new Set<number>();
+  const cursor: Record<TruthHeat, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
+  const plan: TruthRoundPlan[] = [];
+  for (let i = 0; i < TRUTH_TOTAL_ROUNDS; i += 1) {
+    const dice = 1 + Math.floor(rng() * 6);
+    const heat = TRUTH_DICE_HEAT[dice - 1];
+    const pool = pools[heat];
+    let q = pool[cursor[heat] % pool.length];
+    cursor[heat] += 1;
+    while (used.has(q.id) && cursor[heat] <= pool.length * 2) {
+      q = pool[cursor[heat] % pool.length];
+      cursor[heat] += 1;
     }
-    round += 1;
-    if (round > 20) break;
+    used.add(q.id);
+    plan.push({ dice, heat, q });
   }
-  return out;
+  return plan;
 }
 
 export class TruthEngine {
   readonly round: number;
   readonly seed: number;
-  readonly questions: TruthQuestion[];
   readonly meIsHost: boolean;
-  phase: 'countdown' | 'question' | 'reveal' | 'over' = 'countdown';
-  qIndex = 0;
+  readonly plan: TruthRoundPlan[];
+  phase: TruthPhase = 'countdown';
+  roundIdx = 0;
   myScore = 0;
   oppScore = 0;
+  mySkips = TRUTH_MAX_SKIPS;
+  oppSkips = TRUTH_MAX_SKIPS;
   countdownStart = 0;
+  rollDeadline = 0;
+  rollStart = 0;
   qDeadline = 0;
+  ratingDeadline = 0;
+  followDeadline = 0;
+  followRatingDeadline = 0;
   revealStart = 0;
   overAt = 0;
+  overVisible = false;
   reveal: TruthReveal | null = null;
   history: TruthHistoryItem[] = [];
-  picks: Array<number | null>;
   lastReact: TruthReaction | null = null;
   reactKey = 0;
   oppOnline = true;
 
+  private rolled = false;
+  private skipped = false;
+  private answered = false;
+  private rating: number | null = null;
+  private followRating: number | null = null;
   private lastBeep = -1;
-  private overAnnounced = false;
   private unsub: (() => void) | null = null;
   private disposed = false;
   private client: RoomClient;
@@ -114,8 +164,7 @@ export class TruthEngine {
     this.meIsHost = meIsHost;
     this.client = client;
     this.cb = cb;
-    this.questions = pickQuestions(seed);
-    this.picks = Array.from({ length: this.questions.length }, () => null);
+    this.plan = buildPlan(seed);
     this.unsub = client.on('game', (msg) => {
       if (this.disposed || msg.game !== 'truth') return;
       if (msg.data.r !== this.round) return;
@@ -132,18 +181,28 @@ export class TruthEngine {
     this.oppOnline = online;
   }
 
-  /** Host answers 1st, 3rd, 5th… questions. */
-  answererIsMeAt(q: number): boolean {
-    return (q % 2 === 0) === this.meIsHost;
+  /** Host rolls 1st, 3rd, 5th… rounds (even indexes); guest rolls odd indexes. */
+  rollerIsMeAt(i: number): boolean {
+    return (i % 2 === 0) === this.meIsHost;
   }
 
   private now(): number {
     return performance.now();
   }
 
-  private send(kind: string, data: Record<string, unknown>): void {
+  private send(kind: string, data: Record<string, unknown> = {}): void {
     this.client.sendGame('truth', kind, { ...data, r: this.round });
   }
+
+  private currentPlan(): TruthRoundPlan {
+    return this.plan[this.roundIdx];
+  }
+
+  private basePoints(): number {
+    return this.currentPlan().dice + 2;
+  }
+
+  /* ───────────────────────── messaging ───────────────────────── */
 
   private handleMessage(kind: string, d: Record<string, unknown>): void {
     if (kind === 'react') {
@@ -155,33 +214,158 @@ export class TruthEngine {
       this.cb.hud();
       return;
     }
-    if (kind !== 'ans') return;
-    const q = Number(d.q);
-    const pick = Number(d.pick);
-    if (q !== this.qIndex) return;
-    if (!Number.isInteger(pick) || pick < 0 || pick > 3) return;
-    if (this.answererIsMeAt(q)) return;
-    if (this.phase === 'countdown') {
-      // the other side already finished the countdown: skip ahead so the answer is never lost
-      this.phase = 'question';
-      this.qDeadline = this.now() + TRUTH_ANSWER_MS;
-      audio.sfx('go');
+    if (this.phase === 'reveal' || this.phase === 'over') return;
+    const nowMs = this.now();
+    switch (kind) {
+      case 'roll':
+        this.onOppRoll(nowMs);
+        break;
+      case 'done':
+        this.onOppDone(nowMs);
+        break;
+      case 'skip':
+        this.onOppSkip(nowMs);
+        break;
+      case 'rate': {
+        const v = Number(d.v);
+        if (this.rating !== null || (v !== 0 && v !== 1 && v !== 2)) return;
+        this.onOppRate(v, nowMs);
+        break;
+      }
+      case 'followDone':
+        this.onOppFollowDone(nowMs);
+        break;
+      case 'followRate': {
+        const v = Number(d.v);
+        if (this.followRating !== null || this.phase !== 'followRating') return;
+        this.applyFollowRate(v === 1 ? 1 : 0, nowMs);
+        break;
+      }
+      default:
+        break;
     }
-    if (this.phase !== 'question') return;
-    if (this.picks[q] !== null) return;
-    this.picks[q] = pick;
+  }
+
+  private onOppRoll(nowMs: number): void {
+    if (this.rolled) return;
+    this.rolled = true;
+    this.phase = 'rolling';
+    this.rollStart = nowMs;
+    audio.sfx('whoosh');
     this.cb.hud();
   }
 
-  pick(index: number): void {
-    if (this.phase !== 'question') return;
-    if (index < 0 || index > 3) return;
-    if (!this.answererIsMeAt(this.qIndex)) return;
-    if (this.picks[this.qIndex] !== null) return;
-    this.picks[this.qIndex] = index;
-    audio.sfx('tap');
-    this.send('ans', { q: this.qIndex, pick: index });
+  private onOppDone(nowMs: number): void {
+    if (this.answered) return;
+    this.answered = true;
+    if (this.phase === 'rating' || this.phase === 'followup' || this.phase === 'followRating') return;
+    this.enterRating(nowMs);
+  }
+
+  private onOppSkip(nowMs: number): void {
+    if (this.skipped) return;
+    this.skipped = true;
+    this.oppSkips = Math.max(0, this.oppSkips - 1);
+    this.finishSkipped(nowMs);
+  }
+
+  private onOppRate(v: number, nowMs: number): void {
+    if (v === 0) {
+      if (this.phase === 'followup' || this.phase === 'followRating') return;
+      this.rating = 0;
+      this.phase = 'followup';
+      this.followDeadline = nowMs + TRUTH_FOLLOWUP_MS;
+      audio.sfx('err');
+      this.cb.hud();
+      return;
+    }
+    this.applyRatingResult(v, nowMs);
+  }
+
+  private onOppFollowDone(nowMs: number): void {
+    if (this.followRating !== null) return;
+    this.phase = 'followRating';
+    this.followRatingDeadline = nowMs + TRUTH_FOLLOW_RATING_MS;
+    audio.sfx('tick');
     this.cb.hud();
+  }
+
+  /* ───────────────────────── player actions ───────────────────────── */
+
+  /** Roller: throw the dice. */
+  roll(): void {
+    if (this.phase !== 'roll' || !this.rollerIsMeAt(this.roundIdx) || this.rolled) return;
+    this.doRoll();
+  }
+
+  private doRoll(): void {
+    if (this.rolled) return;
+    this.rolled = true;
+    this.phase = 'rolling';
+    this.rollStart = this.now();
+    audio.sfx('whoosh');
+    this.send('roll');
+    this.cb.hud();
+  }
+
+  /** Answerer: finished answering out loud. */
+  done(): void {
+    if (this.phase !== 'question' || !this.rollerIsMeAt(this.roundIdx) || this.answered) return;
+    this.doDone();
+  }
+
+  private doDone(): void {
+    if (this.answered) return;
+    this.answered = true;
+    audio.sfx('tap');
+    this.send('done');
+    this.enterRating(this.now());
+  }
+
+  /** Answerer: skip this question (limited to 2 per player, -2 hearts). */
+  skip(): void {
+    if (this.phase !== 'question' || !this.rollerIsMeAt(this.roundIdx) || this.skipped) return;
+    if (this.mySkips <= 0) return;
+    this.skipped = true;
+    this.mySkips -= 1;
+    audio.sfx('drop');
+    this.send('skip');
+    this.finishSkipped(this.now());
+  }
+
+  /** Rater (the partner of the roller): rate the answer. */
+  rate(v: number): void {
+    if (this.phase !== 'rating' || this.rollerIsMeAt(this.roundIdx)) return;
+    if (this.rating !== null || (v !== 0 && v !== 1 && v !== 2)) return;
+    this.send('rate', { v });
+    audio.sfx('tap');
+    if (v === 0) {
+      this.rating = 0;
+      this.phase = 'followup';
+      this.followDeadline = this.now() + TRUTH_FOLLOWUP_MS;
+      this.cb.hud();
+      return;
+    }
+    this.applyRatingResult(v, this.now());
+  }
+
+  /** Answerer: finished the follow-up question. */
+  followDone(): void {
+    if (this.phase !== 'followup' || !this.rollerIsMeAt(this.roundIdx)) return;
+    this.send('followDone');
+    audio.sfx('tap');
+    this.phase = 'followRating';
+    this.followRatingDeadline = this.now() + TRUTH_FOLLOW_RATING_MS;
+    this.cb.hud();
+  }
+
+  /** Rater: rate the follow-up answer. */
+  followRate(v: number): void {
+    if (this.phase !== 'followRating' || this.rollerIsMeAt(this.roundIdx)) return;
+    if (this.followRating !== null) return;
+    this.send('followRate', { v: v === 1 ? 1 : 0 });
+    audio.sfx('tap');
+    this.applyFollowRate(v === 1 ? 1 : 0, this.now());
   }
 
   react(index: number): void {
@@ -193,6 +377,96 @@ export class TruthEngine {
     this.send('react', { e: index });
     this.cb.hud();
   }
+
+  /* ───────────────────────── round transitions ───────────────────────── */
+
+  private enterRating(nowMs: number): void {
+    this.phase = 'rating';
+    this.ratingDeadline = nowMs + TRUTH_RATING_MS;
+    audio.sfx('flip');
+    this.cb.hud();
+  }
+
+  private applyRatingResult(v: number, nowMs: number): void {
+    this.rating = v;
+    const bonus = v === 2 ? 3 : 1;
+    this.finishRound(bonus, nowMs);
+  }
+
+  private applyFollowRate(v: 0 | 1, nowMs: number): void {
+    this.followRating = v;
+    const bonus = v === 1 ? 2 : 0;
+    this.finishRound(bonus, nowMs);
+  }
+
+  private finishSkipped(nowMs: number): void {
+    const byMe = this.rollerIsMeAt(this.roundIdx);
+    const before = byMe ? this.myScore : this.oppScore;
+    const after = Math.max(0, before - TRUTH_SKIP_PENALTY);
+    if (byMe) this.myScore = after;
+    else this.oppScore = after;
+    this.commitReveal({ bonus: 0, delta: after - before, skipped: true }, nowMs);
+  }
+
+  private finishRound(bonus: number, nowMs: number): void {
+    const byMe = this.rollerIsMeAt(this.roundIdx);
+    const delta = this.basePoints() + bonus;
+    if (byMe) this.myScore += delta;
+    else this.oppScore += delta;
+    this.commitReveal({ bonus, delta, skipped: false }, nowMs);
+  }
+
+  private commitReveal(info: { bonus: number; delta: number; skipped: boolean }, nowMs: number): void {
+    const p = this.currentPlan();
+    const byMe = this.rollerIsMeAt(this.roundIdx);
+    const item: TruthHistoryItem = {
+      i: this.roundIdx,
+      dice: p.dice,
+      heat: p.heat,
+      q: p.q.q,
+      cat: p.q.cat,
+      byMe,
+      base: this.basePoints(),
+      bonus: info.bonus,
+      delta: info.delta,
+      skipped: info.skipped,
+      rating: this.rating,
+      followRating: this.followRating,
+    };
+    this.history.push(item);
+    this.reveal = { ...item, at: nowMs };
+    this.revealStart = nowMs;
+    this.phase = 'reveal';
+    if (info.skipped) audio.sfx('mismatch');
+    else if (p.heat >= 2) audio.sfx('match');
+    else audio.sfx('ding');
+    this.cb.hud();
+  }
+
+  private startNextRound(nowMs: number): void {
+    if (this.roundIdx + 1 >= this.plan.length) {
+      this.phase = 'over';
+      this.overAt = nowMs + 380;
+      this.overVisible = false;
+      const res = this.result();
+      audio.sfx(res === 'win' ? 'win' : res === 'lose' ? 'lose' : 'ding');
+      this.cb.hud();
+      return;
+    }
+    this.roundIdx += 1;
+    this.rolled = false;
+    this.skipped = false;
+    this.answered = false;
+    this.rating = null;
+    this.followRating = null;
+    this.reveal = null;
+    this.phase = 'roll';
+    this.rollDeadline = nowMs + TRUTH_ROLL_TIMEOUT_MS;
+    audio.sfx('tick');
+    this.cb.hud();
+  }
+
+  /* ───────────────────────── ticking ───────────────────────── */
 
   step(rawDt: number, nowMs = this.now()): void {
     if (this.disposed) return;
@@ -209,59 +483,81 @@ export class TruthEngine {
         audio.sfx('beep');
       }
       if (elapsed >= TRUTH_COUNTDOWN_MS) {
-        this.phase = 'question';
-        this.qDeadline = nowMs + TRUTH_ANSWER_MS;
+        this.phase = 'roll';
+        this.rollDeadline = nowMs + TRUTH_ROLL_TIMEOUT_MS;
         audio.sfx('go');
         this.cb.hud();
       }
       return;
     }
     if (this.phase === 'over') {
-      if (!this.overAnnounced && nowMs >= this.overAt) {
-        this.overAnnounced = true;
+      if (!this.overVisible && nowMs >= this.overAt) {
+        this.overVisible = true;
+        this.cb.hud();
+      }
+      return;
+    }
+    const iAmRoller = this.rollerIsMeAt(this.roundIdx);
+    if (this.phase === 'roll') {
+      if (iAmRoller) {
+        if (nowMs >= this.rollDeadline) this.doRoll();
+      } else if (nowMs >= this.rollDeadline + 1200) {
+        this.doRoll();
+      }
+      return;
+    }
+    if (this.phase === 'rolling') {
+      if (nowMs - this.rollStart >= TRUTH_ROLL_MS) {
+        this.phase = 'question';
+        this.qDeadline = nowMs + TRUTH_ANSWER_MS;
+        audio.sfx('ding');
         this.cb.hud();
       }
       return;
     }
     if (this.phase === 'question') {
-      if (this.picks[this.qIndex] !== null || nowMs >= this.qDeadline) this.startReveal(nowMs);
+      if (iAmRoller) {
+        if (nowMs >= this.qDeadline) this.doDone();
+      } else if (nowMs >= this.qDeadline + 1200) {
+        this.answered = true;
+        this.enterRating(nowMs);
+      }
+      return;
+    }
+    if (this.phase === 'rating') {
+      if (!iAmRoller) {
+        if (nowMs >= this.ratingDeadline) this.rate(1);
+      } else if (nowMs >= this.ratingDeadline + 1200) {
+        this.rating = 1;
+        this.finishRound(1, nowMs);
+      }
+      return;
+    }
+    if (this.phase === 'followup') {
+      if (iAmRoller) {
+        if (nowMs >= this.followDeadline) this.followDone();
+      } else if (nowMs >= this.followDeadline + 1200) {
+        this.phase = 'followRating';
+        this.followRatingDeadline = nowMs + TRUTH_FOLLOW_RATING_MS;
+        this.cb.hud();
+      }
+      return;
+    }
+    if (this.phase === 'followRating') {
+      if (!iAmRoller) {
+        if (nowMs >= this.followRatingDeadline) this.followRate(1);
+      } else if (nowMs >= this.followRatingDeadline + 1200) {
+        this.followRating = 1;
+        this.finishRound(2, nowMs);
+      }
       return;
     }
     if (this.phase === 'reveal') {
-      if (nowMs - this.revealStart >= TRUTH_REVEAL_MS) {
-        if (this.qIndex + 1 >= this.questions.length) {
-          this.phase = 'over';
-          this.overAt = nowMs + 320;
-          this.cb.hud();
-        } else {
-          this.qIndex += 1;
-          this.phase = 'question';
-          this.qDeadline = nowMs + TRUTH_ANSWER_MS;
-          this.reveal = null;
-          audio.sfx('tick');
-          this.cb.hud();
-        }
-      }
+      if (nowMs - this.revealStart >= TRUTH_REVEAL_MS) this.startNextRound(nowMs);
     }
   }
 
-  private startReveal(nowMs: number): void {
-    const q = this.qIndex;
-    const pick = this.picks[q];
-    const byMe = this.answererIsMeAt(q);
-    const heat: Heat = pick === null ? 0 : this.questions[q].heat[pick];
-    const pts = pick === null ? 0 : HEAT_POINTS[heat];
-    if (pts > 0) {
-      if (byMe) this.myScore += pts;
-      else this.oppScore += pts;
-    }
-    this.reveal = { q, pick, heat, pts, byMe, at: nowMs };
-    this.history.push({ q, pick, heat, pts, byMe });
-    this.revealStart = nowMs;
-    this.phase = 'reveal';
-    audio.sfx(pick === null ? 'mismatch' : heat >= 2 ? 'match' : 'ding');
-    this.cb.hud();
-  }
+  /* ───────────────────────── HUD ───────────────────────── */
 
   result(): 'win' | 'lose' | 'draw' | null {
     if (this.phase !== 'over') return null;
@@ -279,31 +575,52 @@ export class TruthEngine {
       countdownLabel = secLeft >= 1 ? String(Math.min(3, secLeft)) : 'GO!';
       if (elapsed < 0) countdownLabel = '3';
     }
-    const timeLeftMs =
-      this.phase === 'question'
-        ? Math.max(0, this.qDeadline - nowMs)
-        : this.phase === 'reveal'
-          ? Math.max(0, TRUTH_REVEAL_MS - (nowMs - this.revealStart))
-          : 0;
-    const q = this.questions[this.qIndex];
-    const answererIsMe = this.answererIsMeAt(this.qIndex);
+    let timeLeftMs = 0;
+    let timeFrac = 0;
+    if (this.phase === 'roll') {
+      timeLeftMs = Math.max(0, this.rollDeadline - nowMs);
+      timeFrac = timeLeftMs / TRUTH_ROLL_TIMEOUT_MS;
+    } else if (this.phase === 'question') {
+      timeLeftMs = Math.max(0, this.qDeadline - nowMs);
+      timeFrac = timeLeftMs / TRUTH_ANSWER_MS;
+    } else if (this.phase === 'rating') {
+      timeLeftMs = Math.max(0, this.ratingDeadline - nowMs);
+      timeFrac = timeLeftMs / TRUTH_RATING_MS;
+    } else if (this.phase === 'followup') {
+      timeLeftMs = Math.max(0, this.followDeadline - nowMs);
+      timeFrac = timeLeftMs / TRUTH_FOLLOWUP_MS;
+    } else if (this.phase === 'followRating') {
+      timeLeftMs = Math.max(0, this.followRatingDeadline - nowMs);
+      timeFrac = timeLeftMs / TRUTH_FOLLOW_RATING_MS;
+    } else if (this.phase === 'reveal') {
+      timeLeftMs = Math.max(0, TRUTH_REVEAL_MS - (nowMs - this.revealStart));
+      timeFrac = timeLeftMs / TRUTH_REVEAL_MS;
+    }
+    const p = this.currentPlan();
+    const rollerIsMe = this.rollerIsMeAt(this.roundIdx);
     return {
       phase: this.phase,
       countdownLabel,
-      qIndex: this.qIndex,
-      total: this.questions.length,
-      question: q,
-      category: TRUTH_CAT_MAP[q.cat],
-      answererIsMe,
-      answererName: answererIsMe ? 'me' : 'opp',
-      myPick: answererIsMe ? this.picks[this.qIndex] : null,
-      reveal: this.reveal,
+      roundIdx: this.roundIdx,
+      total: this.plan.length,
+      dice: p.dice,
+      heat: p.heat,
+      question: p.q,
+      category: TRUTH_CATS[p.q.cat],
+      rollerIsMe,
+      rollerName: rollerIsMe ? 'me' : 'opp',
       myScore: this.myScore,
       oppScore: this.oppScore,
+      mySkips: this.mySkips,
+      oppSkips: this.oppSkips,
       timeLeftMs,
-      history: this.history,
+      timeFrac: Math.max(0, Math.min(1, timeFrac)),
+      reveal: this.reveal,
+      rating: this.rating,
+      followRating: this.followRating,
+      history: this.history.slice(),
       lastReact: this.lastReact,
-      overVisible: this.phase === 'over' && nowMs >= this.overAt,
+      overVisible: this.phase === 'over' && this.overVisible,
       result: this.result(),
     };
   }

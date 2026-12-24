@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { TRUTH_CATS, TRUTH_HEAT_EMOJI, TRUTH_HEAT_HINTS, TRUTH_HEAT_LABELS, type TruthHeat } from '../../data/truth';
 import { burstConfetti, confettiRain } from '../../lib/confetti';
 import { Mascot, NameTag, type MascotAnim, type MascotVariant } from '../../three/Mascot';
 import { NightSky, PineTree, Snowfall } from '../../three/props';
@@ -11,18 +12,122 @@ import { Avatar } from '../../ui/Avatar';
 import { BackIcon, RefreshIcon } from '../../ui/icons';
 import type { GameProps } from '../types';
 import {
-  HEAT_LABELS,
-  HEAT_POINTS,
-  TRUTH_ANSWER_MS,
+  TRUTH_FOLLOW_OPTIONS,
+  TRUTH_RATING_OPTIONS,
   TRUTH_REACTIONS,
-  TRUTH_REVEAL_MS,
+  TRUTH_SKIP_PENALTY,
   TruthEngine,
   type TruthHudState,
   type TruthReaction,
 } from './engine';
 
-const LETTERS = ['A', 'B', 'C', 'D'];
-const HEAT_EMOJI = ['🌱', '💗', '🔥', '🌶️'];
+/* ───────────────────────── CSS 3D dice (no WebGL needed) ───────────────────────── */
+
+const PIPS: Record<number, number[]> = {
+  1: [4],
+  2: [0, 8],
+  3: [0, 4, 8],
+  4: [0, 2, 6, 8],
+  5: [0, 2, 4, 6, 8],
+  6: [0, 2, 3, 5, 6, 8],
+};
+
+/** Faces: front=1, back=6, right=3, left=4, top=2, bottom=5. */
+const DICE_FACES: Array<{ v: number; cls: string }> = [
+  { v: 1, cls: 'front' },
+  { v: 6, cls: 'back' },
+  { v: 3, cls: 'right' },
+  { v: 4, cls: 'left' },
+  { v: 2, cls: 'top' },
+  { v: 5, cls: 'bottom' },
+];
+
+/** Cube rotations that bring each face to the front. */
+const DICE_ORIENT: Record<number, string> = {
+  1: 'rotateX(0deg) rotateY(0deg)',
+  2: 'rotateX(-90deg) rotateY(0deg)',
+  3: 'rotateX(0deg) rotateY(-90deg)',
+  4: 'rotateX(0deg) rotateY(90deg)',
+  5: 'rotateX(90deg) rotateY(0deg)',
+  6: 'rotateX(0deg) rotateY(180deg)',
+};
+
+function Dice3D({ value, size = 64, rolling = false, idle = false, className = '' }: { value: number; size?: number; rolling?: boolean; idle?: boolean; className?: string }) {
+  const face = Math.min(6, Math.max(1, Math.round(value)));
+  return (
+    <span
+      className={`truth-dice ${rolling ? 'is-rolling' : ''} ${idle ? 'is-idle' : ''} ${className}`.trim()}
+      style={{ '--dice-size': `${size}px` } as CSSProperties}
+      role="img"
+      aria-label={`骰子 ${face} 点`}
+    >
+      <span className="truth-dice__cube" style={rolling ? undefined : { transform: DICE_ORIENT[face] }}>
+        {DICE_FACES.map((f) => (
+          <span key={f.v} className={`truth-dice__face is-${f.cls}`}>
+            {Array.from({ length: 9 }, (_, i) => (
+              <i key={i} className={PIPS[f.v].includes(i) ? 'is-pip' : ''} />
+            ))}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+function heatText(h: TruthHeat) {
+  return `${TRUTH_HEAT_EMOJI[h]} ${TRUTH_HEAT_LABELS[h]}`;
+}
+
+const HEAT_DICE: Array<{ h: TruthHeat; n: string }> = [
+  { h: 0, n: '1–2' },
+  { h: 1, n: '3–4' },
+  { h: 2, n: '5' },
+  { h: 3, n: '6' },
+];
+
+function HeatLegend() {
+  return (
+    <div className="truth__dice-legend" aria-label="点数对应的尺度">
+      {HEAT_DICE.map((d) => (
+        <span key={d.h} className={`is-heat-${d.h}`}>
+          <b>{d.n}</b>
+          {heatText(d.h)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function HeatGrid() {
+  return (
+    <div className="truth__heat-grid" aria-label="点数对应的尺度">
+      {HEAT_DICE.map((d) => (
+        <span key={d.h} className={`truth__heat-chip is-heat-${d.h}`}>
+          <b>{d.n}</b>
+          <em>{heatText(d.h)}</em>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Waiting({ avatar, name, text }: { avatar?: string; name: string; text: string }) {
+  return (
+    <div className="truth__waiting glass">
+      <Avatar value={avatar} alt={name} />
+      <span className="truth__waiting-text">
+        <b>{name}</b> {text}
+        <span className="truth__dots-anim" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/* ───────────────────────── 3D stage ───────────────────────── */
 
 function Stage({
   myVariant,
@@ -136,6 +241,8 @@ interface FloatItem {
   side: number;
 }
 
+const HOT_PHASES = new Set(['question', 'rating', 'followup', 'followRating', 'reveal']);
+
 export function TruthGame({ client, session, me, opp, oppOnline, isHost, rematchPending, onExit, onRematch }: GameProps) {
   const engine = useMemo(
     () => new TruthEngine(session.round, session.seed, isHost, client, { hud: () => refreshRef.current() }),
@@ -170,21 +277,14 @@ export function TruthGame({ client, session, me, opp, oppOnline, isHost, rematch
     };
   }, [engine]);
 
-  // keep polling once all questions are done so `overVisible` flips after the last reveal
-  useEffect(() => {
-    if (hud.phase !== 'over' || hud.overVisible) return;
-    const t = window.setInterval(() => refreshRef.current(), 120);
-    return () => window.clearInterval(t);
-  }, [hud.phase, hud.overVisible]);
-
-  // confetti + mascot cheer when a spicy answer is revealed
+  // confetti + mascot cheer when a hot round is revealed
   const lastRevealAt = useRef(0);
   useEffect(() => {
     const r = hud.reveal;
     if (!r || r.at === lastRevealAt.current) return;
     lastRevealAt.current = r.at;
-    if (r.pick === null || hud.overVisible) return;
-    if (r.heat >= 2) {
+    if (r.skipped || hud.overVisible) return;
+    if (r.heat >= 2 || r.rating === 2) {
       setMoodAt(performance.now());
       setCheerKey((k) => k + 1);
       burstConfetti({ y: window.innerHeight * 0.24, count: 26, power: 460, spread: Math.PI * 1.3 });
@@ -216,33 +316,37 @@ export function TruthGame({ client, session, me, opp, oppOnline, isHost, rematch
     }, 1700);
   }, [hud.lastReact]);
 
-  // keyboard 1–4 / A–D when it is my turn
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.repeat) return;
-      const map: Record<string, number> = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, KeyA: 0, KeyB: 1, KeyC: 2, KeyD: 3 };
-      const idx = map[e.code];
-      if (idx === undefined) return;
-      if (hud.phase === 'question' && hud.answererIsMe && hud.myPick === null) {
-        e.preventDefault();
-        engine.pick(idx);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [engine, hud.phase, hud.answererIsMe, hud.myPick]);
-
   const myVariant: MascotVariant = isHost ? 'host' : 'guest';
   const oppVariant: MascotVariant = isHost ? 'guest' : 'host';
-  const q = hud.question;
+  const oppName = opp?.name ?? 'TA';
+  const p = hud.question;
   const cat = hud.category;
   const reveal = hud.reveal;
-  const revealing = hud.phase === 'reveal' || hud.phase === 'over';
+  const heat = hud.heat;
+  const isRoller = hud.rollerIsMe;
+  const rollerName = isRoller ? '你' : oppName;
+  const raterName = isRoller ? oppName : '你';
   const showOverlay = hud.phase === 'over';
+  const hot = !showOverlay && heat >= 2 && HOT_PHASES.has(hud.phase);
   const timeSec = Math.ceil(hud.timeLeftMs / 1000);
-  const timeFrac = hud.phase === 'question' ? hud.timeLeftMs / TRUTH_ANSWER_MS : hud.phase === 'reveal' ? hud.timeLeftMs / TRUTH_REVEAL_MS : 0;
-  const canPick = hud.phase === 'question' && hud.answererIsMe && hud.myPick === null;
-  const oppName = opp?.name ?? 'TA';
+  const qBase = hud.dice + 2;
+  const catChip = (c: { emoji: string; name: string; color: string }) => (
+    <span className="truth__cat" style={{ color: c.color, borderColor: `${c.color}88`, background: `${c.color}1f` }}>
+      {c.emoji} {c.name}
+    </span>
+  );
+  const heatChip = (h: TruthHeat) => (
+    <span className={`truth__heat-tag is-heat-${h}`}>
+      {TRUTH_HEAT_EMOJI[h]} {TRUTH_HEAT_LABELS[h]}
+    </span>
+  );
+  const ruleBar = (frac: number, revealMode = false) => (
+    <div className="truth__timebar" aria-hidden="true">
+      <i className={revealMode ? 'is-reveal' : ''} style={{ width: `${Math.max(0, Math.min(1, frac)) * 100}%` }} />
+    </div>
+  );
+  const ratingLabel = (rating: number | null, followRating: number | null) =>
+    rating === 2 ? '太坦诚了' : rating === 1 ? '勉强过关' : followRating === 1 ? '追问过关' : '追问仍敷衍';
 
   return (
     <div className="truth">
@@ -260,7 +364,7 @@ export function TruthGame({ client, session, me, opp, oppOnline, isHost, rematch
             oppVariant={oppVariant}
             myName={me.name}
             oppName={oppName}
-            mood={reveal && reveal.heat >= 2 ? 'hot' : 'idle'}
+            mood={hot ? 'hot' : 'idle'}
             cheerKey={cheerKey}
             moodAt={moodAt}
           />
@@ -268,118 +372,366 @@ export function TruthGame({ client, session, me, opp, oppOnline, isHost, rematch
       </div>
 
       <div className="truth__ui">
-        <div className="truth__top">
-          <button type="button" className="icon-btn" onClick={() => (showOverlay ? onExit() : setConfirmExit(true))} aria-label="退出本局">
+        <header className="truth__top">
+          <button type="button" className="icon-btn truth__back" onClick={() => (showOverlay ? onExit() : setConfirmExit(true))} aria-label="退出本局">
             <BackIcon size={20} />
           </button>
-          <div className="truth__progress glass">{hud.phase === 'countdown' ? '准备开始' : `真心话 · 第 ${hud.qIndex + 1} / ${hud.total} 题`}</div>
+          <div className="truth__round-pill glass">
+            <span className="truth__round-pill-icon" aria-hidden="true">
+              🎲
+            </span>
+            <span className="truth__round-pill-text">{hud.phase === 'countdown' ? '准备开始' : `第 ${hud.roundIdx + 1} / ${hud.total} 轮`}</span>
+          </div>
           <div className="truth__hearts glass" aria-label={`心跳值 你 ${hud.myScore}，TA ${hud.oppScore}`}>
-            <span>
+            <span className="truth__heart-side is-me">
               <Avatar value={me.avatar} alt={me.name} />
               <strong key={`m-${hud.myScore}`}>{hud.myScore}</strong>
             </span>
-            <em>♥</em>
-            <span>
+            <em aria-hidden="true">♥</em>
+            <span className="truth__heart-side is-opp">
               <strong key={`o-${hud.oppScore}`}>{hud.oppScore}</strong>
               <Avatar value={opp?.avatar} alt={oppName} />
             </span>
           </div>
+        </header>
+
+        <div className="truth__rounds" aria-hidden="true">
+          {Array.from({ length: hud.total }, (_, i) => {
+            const h = hud.history[i];
+            const state = h ? (h.skipped ? 'is-skip' : `is-heat-${h.heat}`) : '';
+            const side = h ? (h.byMe ? 'is-mine' : 'is-opp') : '';
+            const cur = hud.phase !== 'countdown' && hud.phase !== 'over' && i === hud.roundIdx ? 'is-current' : '';
+            return <span key={i} className={`truth__round-seg ${state} ${side} ${cur}`.trim()} />;
+          })}
         </div>
 
         <div className="truth__space" aria-hidden="true" />
 
         <div className="truth__body">
-          <div className={`truth__card glass ${hud.answererIsMe ? 'is-me' : 'is-opp'}`}>
-            <div className="truth__meta">
-              <span className="truth__cat" style={{ color: cat.color, borderColor: `${cat.color}99`, background: `${cat.color}22` }}>
-                {cat.emoji} {cat.name}
-              </span>
-              <span className={`truth__role ${hud.answererIsMe ? 'is-me' : 'is-opp'}`}>
-                {hud.phase === 'reveal' || hud.phase === 'over' ? (
-                  reveal?.byMe ? (
+          <div className="truth__center" key={`${hud.phase}-${hud.roundIdx}`}>
+            {/* ── countdown / intro ── */}
+            {hud.phase === 'countdown' && (
+              <div className="truth__card truth__intro glass">
+                <p className="truth__eyebrow">TRUTH NIGHT · DICE EDITION</p>
+                <h2 className="truth__intro-title">真心话 · 骰子之夜</h2>
+                <div className="truth__intro-dice" aria-hidden="true">
+                  <span className="truth__intro-die is-tilt-l">
+                    <Dice3D value={1} size={48} idle />
+                  </span>
+                  <span className="truth__intro-die is-main">
+                    <Dice3D value={6} size={92} idle />
+                  </span>
+                  <span className="truth__intro-die is-tilt-r">
+                    <Dice3D value={5} size={48} idle />
+                  </span>
+                </div>
+                <p className="truth__intro-sub">12 轮轮流掷骰子 · 点数决定今晚的尺度</p>
+                <HeatGrid />
+                <p className="truth__intro-tip">答得越坦诚，心跳值越高；被说「敷衍」还要接追问哦～</p>
+              </div>
+            )}
+
+            {/* ── roll ── */}
+            {hud.phase === 'roll' && (
+              <>
+                <div className={`truth__card truth__card--roll glass ${isRoller ? 'is-me' : 'is-opp'}`}>
+                  <div className="truth__meta">
+                    <span className="truth__round-chip">第 {hud.roundIdx + 1} 轮</span>
+                    <span className={`truth__role ${isRoller ? 'is-me' : 'is-opp'}`}>
+                      <Avatar value={isRoller ? me.avatar : opp?.avatar} alt={rollerName} />
+                      {isRoller ? '你的回合' : `${oppName} 的回合`}
+                    </span>
+                    <span className={`truth__timer ${timeSec <= 5 ? 'is-low' : ''}`}>{timeSec}s</span>
+                  </div>
+                  <div className="truth__turn">
+                    <h2 className="truth__turn-title">{isRoller ? '轮到你掷骰子' : `轮到 ${oppName} 掷骰子`}</h2>
+                    <p className="truth__turn-sub">{isRoller ? '点数决定这一轮的尺度，敢不敢掷？' : 'TA 正在纠结掷骰子，等一下下～'}</p>
+                  </div>
+                  <div className="truth__roll-hero">
+                    <span className="truth__roll-glow" aria-hidden="true" />
+                    <Dice3D value={6} size={104} idle />
+                  </div>
+                  <HeatLegend />
+                  {ruleBar(hud.timeFrac)}
+                </div>
+                {isRoller ? (
+                  <div className="truth__actions">
+                    <button type="button" className="btn3d btn3d--lg btn3d--block truth__roll-btn" onClick={() => engine.roll()}>
+                      <span aria-hidden="true">🎲</span> 掷骰子
+                    </button>
+                    <p className="truth__actions-note">15 秒不掷会自动帮你掷出</p>
+                  </div>
+                ) : (
+                  <Waiting avatar={opp?.avatar} name={oppName} text="正在掷骰子" />
+                )}
+              </>
+            )}
+
+            {/* ── rolling ── */}
+            {hud.phase === 'rolling' && (
+              <div className="truth__card truth__rolling glass">
+                <div className="truth__rolling-hero">
+                  <span className="truth__rolling-ring" aria-hidden="true" />
+                  <span className="truth__rolling-glow" aria-hidden="true" />
+                  <Dice3D value={hud.dice} size={124} rolling />
+                </div>
+                <h2 className="truth__rolling-title">{isRoller ? '你掷出了骰子' : `${oppName} 掷出了骰子`}</h2>
+                <p className="truth__rolling-sub">
+                  骰子滚动中，看看今晚会抽到什么尺度
+                  <span className="truth__dots-anim" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </p>
+                <HeatLegend />
+              </div>
+            )}
+
+            {/* ── question ── */}
+            {hud.phase === 'question' && (
+              <>
+                <div className={`truth__card truth__question-card glass is-heat-${heat} ${isRoller ? 'is-me' : 'is-opp'}`}>
+                  <div className="truth__meta">
+                    {catChip(cat)}
+                    <span className={`truth__role ${isRoller ? 'is-me' : 'is-opp'}`}>
+                      <Avatar value={isRoller ? me.avatar : opp?.avatar} alt={rollerName} />
+                      {isRoller ? '轮到你回答' : `${oppName} 回答中`}
+                    </span>
+                    <span className={`truth__timer ${timeSec <= 10 ? 'is-low' : ''}`}>{timeSec}s</span>
+                  </div>
+                  <div className="truth__dice-strip">
+                    <Dice3D value={hud.dice} size={44} />
+                    <div className="truth__dice-strip-main">
+                      <strong>
+                        骰子 {hud.dice} 点 · {heatChip(heat)}
+                      </strong>
+                      <small>{TRUTH_HEAT_HINTS[heat]}</small>
+                    </div>
+                    <span className="truth__pot">+{qBase}♥</span>
+                  </div>
+                  <div className="truth__q-block">
+                    <h2 className="truth__question">{p.q}</h2>
+                  </div>
+                  <p className="truth__cue">
+                    {isRoller ? '看着 TA 的眼睛，把真实答案大声说出来，答完点下面的按钮' : `听 ${oppName} 回答，答完后由你来评价够不够坦诚`}
+                  </p>
+                  {ruleBar(hud.timeFrac)}
+                </div>
+                {isRoller ? (
+                  <div className="truth__actions">
+                    <button type="button" className="btn3d btn3d--lg btn3d--block truth__done-btn" onClick={() => engine.done()}>
+                      ✓ 答完啦
+                    </button>
+                    <button type="button" className="btn3d btn3d--ghost btn3d--block truth__skip-btn" onClick={() => engine.skip()} disabled={hud.mySkips <= 0}>
+                      {hud.mySkips > 0 ? (
+                        <>
+                          <span>跳过本题</span>
+                          <span className="truth__skip-penalty">-{TRUTH_SKIP_PENALTY} ♥</span>
+                          <span className="truth__skip-left">剩 {hud.mySkips} 次</span>
+                        </>
+                      ) : (
+                        '跳过次数已用完'
+                      )}
+                    </button>
+                  </div>
+                ) : (
+                  <Waiting avatar={opp?.avatar} name={oppName} text="正在组织答案" />
+                )}
+              </>
+            )}
+
+            {/* ── rating ── */}
+            {hud.phase === 'rating' && (
+              <>
+                <div className={`truth__card truth__question-card glass is-heat-${heat} ${!isRoller ? 'is-me' : 'is-opp'}`}>
+                  <div className="truth__meta">
+                    {catChip(cat)}
+                    <span className={`truth__role ${!isRoller ? 'is-me' : 'is-opp'}`}>
+                      <Avatar value={!isRoller ? me.avatar : opp?.avatar} alt={raterName} />
+                      {!isRoller ? '轮到你评价' : `等 ${oppName} 评价`}
+                    </span>
+                    <span className={`truth__timer ${timeSec <= 5 ? 'is-low' : ''}`}>{timeSec}s</span>
+                  </div>
+                  <div className="truth__dice-strip">
+                    <Dice3D value={hud.dice} size={40} />
+                    <div className="truth__dice-strip-main">
+                      <strong>
+                        骰子 {hud.dice} 点 · {heatChip(heat)}
+                      </strong>
+                      <small>基础 +{qBase} 心跳 · 评价还能加成</small>
+                    </div>
+                    <span className="truth__pot">+{qBase}♥</span>
+                  </div>
+                  <div className="truth__q-block truth__q-block--compact">
+                    <h2 className="truth__question truth__question--small">{p.q}</h2>
+                  </div>
+                  <p className="truth__cue">
+                    {!isRoller ? `${oppName} 答完啦，你觉得这个回答够不够坦诚？` : `${oppName} 正在评价你的回答，紧张一下～`}
+                  </p>
+                  {ruleBar(hud.timeFrac)}
+                </div>
+                {!isRoller ? (
+                  <div className="truth__choices" role="group" aria-label="评价对方的回答">
+                    {TRUTH_RATING_OPTIONS.map((o) => (
+                      <button key={o.v} type="button" className={`truth__choice glass is-rate-${o.v}`} onClick={() => engine.rate(o.v)}>
+                        <span className="truth__choice-emoji">{o.emoji}</span>
+                        <span className="truth__choice-main">
+                          <strong>{o.label}</strong>
+                          <small>{o.hint}</small>
+                        </span>
+                        <span className="truth__choice-pts">{o.bonus > 0 ? `+${o.bonus}♥` : '追问'}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <Waiting avatar={opp?.avatar} name={oppName} text="正在评价你的回答" />
+                )}
+              </>
+            )}
+
+            {/* ── follow-up ── */}
+            {(hud.phase === 'followup' || hud.phase === 'followRating') && (
+              <>
+                <div className="truth__card truth__followup-card glass">
+                  <div className="truth__meta">
+                    <span className="truth__cat truth__cat--follow">🤨 追问时间</span>
+                    <span className={`truth__role ${isRoller ? 'is-me' : 'is-opp'}`}>
+                      <Avatar value={isRoller ? me.avatar : opp?.avatar} alt={rollerName} />
+                      {hud.phase === 'followup'
+                        ? isRoller
+                          ? '轮到你回答追问'
+                          : `${oppName} 正在回答追问`
+                        : !isRoller
+                          ? '轮到你评价追问'
+                          : `等 ${oppName} 评价你的追问`}
+                    </span>
+                    <span className={`truth__timer ${timeSec <= 5 ? 'is-low' : ''}`}>{timeSec}s</span>
+                  </div>
+                  <p className="truth__followup-origin">
+                    <span>上一题</span>「{p.q}」被判定为 <b>在敷衍</b>
+                  </p>
+                  <div className="truth__follow">
+                    <span className="truth__follow-tag">💬 追问</span>
+                    <p>{p.follow}</p>
+                  </div>
+                  <p className="truth__cue">
+                    {hud.phase === 'followup'
+                      ? isRoller
+                        ? '这次认真回答，答完由 TA 重新评价'
+                        : '这次要好好回答哦～'
+                      : !isRoller
+                        ? '回答完追问了，这次你满意吗？'
+                        : `${oppName} 正在评价你的追问回答…`}
+                  </p>
+                  {ruleBar(hud.timeFrac, true)}
+                </div>
+                {hud.phase === 'followup' ? (
+                  isRoller ? (
+                    <div className="truth__actions">
+                      <button type="button" className="btn3d btn3d--lg btn3d--block truth__follow-done-btn" onClick={() => engine.followDone()}>
+                        ✓ 认真答完啦
+                      </button>
+                    </div>
+                  ) : (
+                    <Waiting avatar={opp?.avatar} name={oppName} text="正在回答追问" />
+                  )
+                ) : !isRoller ? (
+                  <div className="truth__choices truth__choices--two" role="group" aria-label="评价追问回答">
+                    {TRUTH_FOLLOW_OPTIONS.map((o) => (
+                      <button key={o.v} type="button" className={`truth__choice glass is-rate-${o.v === 1 ? 2 : 0}`} onClick={() => engine.followRate(o.v)}>
+                        <span className="truth__choice-emoji">{o.emoji}</span>
+                        <span className="truth__choice-main">
+                          <strong>{o.label}</strong>
+                          <small>{o.hint}</small>
+                        </span>
+                        <span className="truth__choice-pts">{o.bonus > 0 ? `+${o.bonus}♥` : '+0♥'}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <Waiting avatar={opp?.avatar} name={oppName} text="正在评价你的追问回答" />
+                )}
+              </>
+            )}
+
+            {/* ── reveal ── */}
+            {(hud.phase === 'reveal' || hud.phase === 'over') && reveal && (
+              <div className={`truth__card truth__reveal glass is-heat-${reveal.heat} ${reveal.skipped ? 'is-skip' : ''}`}>
+                <div className="truth__meta">
+                  {catChip(TRUTH_CATS[reveal.cat])}
+                  <span className={`truth__role ${reveal.byMe ? 'is-me' : 'is-opp'}`}>
+                    <Avatar value={reveal.byMe ? me.avatar : opp?.avatar} alt={reveal.byMe ? me.name : oppName} />
+                    {reveal.byMe ? '你的回答' : `${oppName} 的回答`}
+                  </span>
+                  <span className="truth__timer">心跳揭晓</span>
+                </div>
+                <div className="truth__reveal-head">
+                  <div className="truth__reveal-die">
+                    <Dice3D value={reveal.dice} size={62} />
+                  </div>
+                  <div className="truth__reveal-score">
+                    <span>
+                      {reveal.byMe ? '你' : oppName} {reveal.skipped ? '跳过本题' : '这轮拿到'}
+                    </span>
+                    <strong className={reveal.delta >= 0 ? 'is-plus' : 'is-minus'}>
+                      {reveal.delta > 0 ? '+' : ''}
+                      {reveal.delta}
+                      <small>♥</small>
+                    </strong>
+                  </div>
+                  <span className={`truth__reveal-chip is-heat-${reveal.heat}`}>
+                    {TRUTH_HEAT_EMOJI[reveal.heat]} {TRUTH_HEAT_LABELS[reveal.heat]}
+                  </span>
+                </div>
+                <div className="truth__breakdown">
+                  {reveal.skipped ? (
                     <>
-                      <Avatar value={me.avatar} alt={me.name} /> 你的回答
+                      <span className="is-minus">
+                        跳过 -{TRUTH_SKIP_PENALTY} ♥
+                      </span>
+                      <span>最低扣到 0</span>
+                      <span>还剩 {Math.max(0, reveal.byMe ? hud.mySkips : hud.oppSkips)} 次机会</span>
                     </>
                   ) : (
                     <>
-                      <Avatar value={opp?.avatar} alt={oppName} /> {oppName} 的回答
+                      <span>
+                        🎲 {reveal.dice} + 2 = {reveal.base} 基础
+                      </span>
+                      <span className={reveal.bonus > 0 ? 'is-plus' : ''}>
+                        {reveal.rating === 2 ? '💯' : reveal.rating === 1 ? '😌' : reveal.followRating === 1 ? '🥰' : '😤'} {ratingLabel(reveal.rating, reveal.followRating)}{' '}
+                        {reveal.bonus > 0 ? `+${reveal.bonus}` : '+0'}
+                      </span>
                     </>
-                  )
-                ) : hud.answererIsMe ? (
-                  <>
-                    <Avatar value={me.avatar} alt={me.name} /> 轮到你回答
-                  </>
-                ) : (
-                  <>
-                    <Avatar value={opp?.avatar} alt={oppName} /> {oppName} 回答中
-                  </>
+                  )}
+                </div>
+                <div className="truth__q-block truth__q-block--reveal">
+                  <h2 className="truth__question truth__question--reveal">{reveal.q}</h2>
+                </div>
+                {!reveal.skipped && reveal.rating === 0 && (
+                  <div className="truth__follow">
+                    <span className="truth__follow-tag">💬 继续聊</span>
+                    <p>{p.follow}</p>
+                  </div>
                 )}
-              </span>
-              <span className={`truth__timer ${hud.phase === 'question' && timeSec <= 5 ? 'is-low' : ''}`}>
-                {hud.phase === 'question' ? `${timeSec}s` : hud.phase === 'reveal' ? '心跳揭晓' : hud.phase === 'over' ? '完成' : '准备'}
-              </span>
-            </div>
-
-            <h2 className="truth__question">{q.q}</h2>
-            <p className="truth__cue">
-              {revealing && reveal
-                ? reveal.pick === null
-                  ? '时间到，没来得及回答，这题错过了～'
-                  : `${reveal.byMe ? '你' : oppName} 选了「${q.opts[reveal.pick]}」· ${HEAT_LABELS[reveal.heat]}回答 +${reveal.pts} 心跳值`
-                : hud.answererIsMe
-                  ? '选最接近你真实想法的答案，越坦诚心跳值越高'
-                  : `${oppName} 正在选答案，你可以丢个表情催一催`}
-            </p>
-            <div className="truth__timebar" aria-hidden="true">
-              <i className={revealing ? 'is-reveal' : ''} style={{ width: `${Math.max(0, Math.min(1, timeFrac)) * 100}%` }} />
-            </div>
+                {ruleBar(hud.timeFrac, true)}
+                <p className="truth__cue truth__cue--center">
+                  {hud.roundIdx + 1 >= hud.total ? '12 轮全部结束，马上结算今晚的真心话大王…' : reveal.skipped ? '没关系，下一轮马上开始…' : '继续聊两句，下一轮马上开始…'}
+                </p>
+              </div>
+            )}
           </div>
+        </div>
 
-          <div className="truth__opts" role="group" aria-label="真心话选项">
-            {q.opts.map((label, i) => {
-              const heat = q.heat[i];
-              const chosen = revealing ? reveal?.pick === i : hud.myPick === i;
-              const dim = revealing && reveal?.pick !== null && reveal?.pick !== i;
-              const missed = revealing && reveal?.pick === null;
-              const cls = ['truth__opt', 'glass', chosen ? 'is-chosen' : '', dim || missed ? 'is-dim' : '', `is-heat-${heat}`].filter(Boolean).join(' ');
-              return (
-                <button key={i} type="button" className={cls} disabled={!canPick} onClick={() => engine.pick(i)}>
-                  <span className="truth__letter">{LETTERS[i]}</span>
-                  <span className="truth__opt-main">
-                    <span className="truth__opt-text">{label}</span>
-                    <span className={`truth__heat is-heat-${heat}`}>
-                      {HEAT_EMOJI[heat]} {HEAT_LABELS[heat]} · +{HEAT_POINTS[heat]} 心跳
-                    </span>
-                  </span>
-                  {chosen && <span className="truth__chosen">♥</span>}
-                </button>
-              );
-            })}
+        <div className="truth__bottom">
+          <div className="truth__reacts" role="group" aria-label="实时反应表情">
+            <span className="truth__reacts-label">丢个反应</span>
+            {TRUTH_REACTIONS.map((e, i) => (
+              <button key={e} type="button" className="truth__react-btn" onClick={() => engine.react(i)} disabled={showOverlay} aria-label={`发送反应 ${e}`}>
+                {e}
+              </button>
+            ))}
           </div>
-
-          {revealing && reveal && reveal.pick !== null && (
-            <div className="truth__follow glass" key={reveal.at}>
-              <span className="truth__follow-tag">💬 追问</span>
-              <p>{q.follow}</p>
-            </div>
-          )}
-
-          <div className="truth__foot">
-            <div className="truth__reacts" role="group" aria-label="实时反应表情">
-              <span className="truth__reacts-label">丢个反应</span>
-              {TRUTH_REACTIONS.map((e, i) => (
-                <button key={e} type="button" className="truth__react-btn" onClick={() => engine.react(i)} disabled={showOverlay} aria-label={`发送反应 ${e}`}>
-                  {e}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {!oppOnline && !showOverlay && (
-            <div className="game-wait glass truth__wait">
-              <span className="spinner" aria-hidden="true" /> TA 掉线了，正在等待重连…
-            </div>
-          )}
         </div>
       </div>
 
@@ -417,12 +769,12 @@ export function TruthGame({ client, session, me, opp, oppOnline, isHost, rematch
       )}
 
       {showOverlay && (
-        <div className={`gameover ${hud.overVisible ? 'is-show' : ''}`} aria-hidden={!hud.overVisible}>
+        <div className={`gameover truth__over ${hud.overVisible ? 'is-show' : ''}`} aria-hidden={!hud.overVisible}>
           <div className={`gameover__card gameover__card--truth glass ${hud.result === 'win' ? 'is-win' : ''}`}>
             <span className="gameover__badge" aria-hidden="true">
               {hud.result === 'win' ? '👑' : hud.result === 'draw' ? '💞' : '💌'}
             </span>
-            <p className="gameover__en">TRUTH NIGHT · HEARTBEAT</p>
+            <p className="gameover__en">TRUTH NIGHT · DICE EDITION</p>
             <h2 className="gameover__title">
               {hud.result === 'win' ? '真心话大王：你！' : hud.result === 'draw' ? '心跳值打平！' : `真心话大王：${oppName}`}
             </h2>
@@ -443,21 +795,44 @@ export function TruthGame({ client, session, me, opp, oppOnline, isHost, rematch
                 <small>心跳值</small>
               </div>
             </div>
-            <div className="truth__dots" aria-label="本局各题心跳值">
+            <div className="truth__dots" aria-label="本局各轮心跳值">
               {hud.history.map((h, i) => (
-                <span key={i} className={`truth__dot ${h.byMe ? 'is-me' : 'is-opp'} is-heat-${h.pick === null ? 0 : h.heat}`} title={`第 ${i + 1} 题 +${h.pts}`}>
-                  {h.pick === null ? '·' : '♥'}
+                <span
+                  key={i}
+                  className={`truth__dot ${h.byMe ? 'is-me' : 'is-opp'} is-heat-${h.skipped ? 0 : h.heat}`}
+                  title={`第 ${i + 1} 轮 骰子${h.dice} ${h.delta > 0 ? '+' : ''}${h.delta} 心跳`}
+                >
+                  {h.skipped ? '·' : '♥'}
                 </span>
               ))}
             </div>
             <p className="gameover__sub">
               {hud.result === 'win'
-                ? `你的坦诚把心跳值拉到了 ${hud.myScore}，这局真心话大王就是你！`
+                ? `12 轮骰子真心话，你的坦诚把心跳值拉到了 ${hud.myScore}，今晚的真心话大王就是你！`
                 : hud.result === 'draw'
-                  ? `两个人都拿到 ${hud.myScore} 心跳值，坦诚程度一模一样。`
-                  : `${oppName} 拿到 ${hud.oppScore} 心跳值，下一局选更坦诚的答案就能翻盘～`}
+                  ? `两个人都拿到 ${hud.myScore} 心跳值，坦诚程度一模一样，这就是天生一对吧。`
+                  : `${oppName} 拿到 ${hud.oppScore} 心跳值，下一局答得更坦诚、多给 TA 一点「太坦诚了」就能翻盘～`}
             </p>
-            <p className="gameover__fun">小提示：越坦诚的选项心跳值越高（含蓄 2 → 火辣 12），但答案没有对错，舒服最重要。</p>
+            <div className="truth__recap-head">
+              <span>📜 12 轮回顾</span>
+              <small>上下滑动查看</small>
+            </div>
+            <div className="truth__recap" aria-label="12 轮回顾">
+              {hud.history.map((h, i) => (
+                <div key={i} className={`truth__recap-row ${h.byMe ? 'is-me' : 'is-opp'} ${h.skipped ? 'is-skip' : ''}`}>
+                  <span className="truth__recap-no">{i + 1}</span>
+                  <span className="truth__recap-dice">🎲{h.dice}</span>
+                  <span className="truth__recap-q" title={h.q}>
+                    {h.byMe ? '你' : oppName}：{h.q}
+                  </span>
+                  <strong>
+                    {h.delta > 0 ? '+' : ''}
+                    {h.delta}♥
+                  </strong>
+                </div>
+              ))}
+            </div>
+            <p className="gameover__fun">小提示：骰子 1–2 微甜 / 3–4 心动 / 5 火辣 / 6 上头；基础心跳 = 点数 + 2，评价与追问还能加成，答案没有对错，舒服最重要。</p>
             {!oppOnline && <p className="gameover__note">TA 现在掉线了，重连后才能再来一局</p>}
             <div className="gameover__btns">
               <button type="button" className="btn3d btn3d--lg btn3d--block" onClick={onRematch} disabled={rematchPending || !oppOnline}>
@@ -481,3 +856,4 @@ export function TruthGame({ client, session, me, opp, oppOnline, isHost, rematch
     </div>
   );
 }
+
